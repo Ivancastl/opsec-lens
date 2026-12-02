@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>OPSEC Lens · Opciones</title>
+<link rel="stylesheet" href="../ui.css">
+<style>
+  body { max-width: 760px; margin: 0 auto; padding: 24px 16px 60px; }
+  section { margin-bottom: 18px; }
+  .f { display: grid; grid-template-columns: 170px 1fr; gap: 8px 12px; align-items: center; }
+  .f input[type=text], .f input[type=password], .f select, textarea { width: 100%; }
+  label.chk { display: flex; gap: 6px; align-items: center; }
+  .hint { font-size: 12px; color: var(--muted); }
+  @media (max-width: 560px) { .f { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<h1>OPSEC Lens · Opciones</h1>
+<p class="hint">Las API keys se guardan en chrome.storage.local de este perfil (en disco, sin cifrar). Usa un perfil de Chrome dedicado para investigaciones.</p>
+
+<section class="card">
+  <h2>Protección</h2>
+  <div class="f">
+    <div>Preset de huella</div><select id="preset"></select>
+    <div>Rotación</div><label class="chk"><input type="checkbox" id="rotate"> Cambiar la huella sola cada
+      <input type="number" id="rotateMinutes" min="1" max="1440" style="width:70px"> minutos</label>
+    <div></div><label class="chk" style="font-size:12px"><input type="checkbox" id="rotateNotify"> Avisarme cada vez que rote</label>
+    <div></div><div class="hint">Rota entre los presets coherentes (Firefox, Safari, Chrome, iPhone, Android). Para que el cambio aplique del todo en la pestaña abierta, recárgala.</div>
+    <div>WebRTC</div><label class="chk"><input type="checkbox" id="webrtc"> Bloquear fuga de IP (UDP fuera de proxy)</label>
+    <div>Red local</div><label class="chk"><input type="checkbox" id="blockLocal"> Bloquear que los sitios web accedan a localhost / red local (escaneo de puertos)</label>
+    <div>Monitor de cookies</div><label class="chk"><input type="checkbox" id="cookieMonitor"> Registrar scripts que leen document.cookie <span class="hint">(un sitio avanzado podría detectar el hook)</span></label>
+    <div>Historial</div><label class="chk"><input type="checkbox" id="historyLog"> Guardar historial de sitios visitados (hora, proveedor, scan, riesgo) <span class="hint">en disco</span></label>
+    <div>CVEs auto</div><label class="chk"><input type="checkbox" id="autoCve"> Buscar CVEs de las tecnologías detectadas automáticamente</label>
+    <div>Bóveda</div><label class="chk"><input type="checkbox" id="persistVault"> Guardar la bóveda en disco (persistente) <span class="hint">sin marcar = en RAM, se borra al cerrar Chrome (OPSEC)</span></label>
+    <div></div><div class="hint">Persistente: tus notas y hallazgos sobreviven al cerrar el navegador. Quedan en el perfil de Chrome, en disco. Para OPSEC estricta, déjalo en RAM y exporta lo que quieras conservar.</div>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Análisis automático</h2>
+  <div class="f">
+    <div>Al navegar</div><label class="chk"><input type="checkbox" id="auto"> Consultar APIs en cada sitio que abras</label>
+    <div>Notificar desde</div><div class="row"><input type="number" id="notifyThreshold" min="10" max="100" style="width:80px"> <span class="hint">puntos de riesgo (0–100)</span></div>
+    <div>Lista de confianza</div><textarea id="allowlist" rows="5" class="mono"></textarea>
+  </div>
+  <p class="hint">Dominios en la lista de confianza no se consultan en APIs (un dominio por línea; incluye subdominios). Recuerda: cada consulta le dice al proveedor qué dominio estás viendo.</p>
+</section>
+
+<section class="card">
+  <h2>Fuentes de inteligencia</h2>
+  <div class="f" id="sources"></div>
+  <div class="f" style="margin-top:8px">
+    <label class="chk"><input type="checkbox" id="src_fofa"> FOFA</label>
+    <div>
+      <input type="text" id="key_fofaEmail" placeholder="correo de FOFA" autocomplete="off" style="margin-bottom:4px">
+      <input type="password" id="key_fofaKey" placeholder="API key de FOFA" autocomplete="off">
+      <div class="hint">Buscador tipo Shodan (puertos, servicios, títulos). Requiere correo + key de fofa.info</div>
+    </div>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Modo investigación</h2>
+  <div class="f">
+    <div>Selecciones</div><label class="chk"><input type="checkbox" id="research"> Guardar automáticamente cada texto que selecciones (mín. 15 caracteres)</label>
+    <div>Capturas</div><label class="chk"><input type="checkbox" id="researchShots"> Tomar captura de pantalla junto con cada selección (máx. 1 cada 5 s)</label>
+    <div>Capturas a disco</div><label class="chk"><input type="checkbox" id="shotsToDisk"> Guardar capturas en Descargas/opsec-lens/capturas</label>
+  </div>
+</section>
+
+
+
+<div class="row"><button id="save" class="primary">Guardar</button><span id="msg" class="muted"></span></div>
+<script type="module" src="options.js"></script>
+</body>
+</html>

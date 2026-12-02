@@ -1,0 +1,11 @@
+# Empaquetados y temporales
+*.zip
+*.crx
+*.pem
+node_modules/
+.DS_Store
+Thumbs.db
+*.log
+
+# Scripts antiguos de Engram (ya removido del proyecto)
+extras/

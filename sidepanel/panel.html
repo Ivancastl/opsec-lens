@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="../ui.css">
+<style>
+  body { padding: 12px; display: flex; flex-direction: column; height: 100vh; }
+  .tabs { display: flex; gap: 4px; margin: 8px 0; }
+  .tabs button.on { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  .pane { flex: 1; overflow: auto; min-height: 0; }
+  .item { margin-bottom: 8px; }
+  .item .meta { font-size: 11px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+  .item .txt { white-space: pre-wrap; margin-top: 4px; max-height: 160px; overflow: auto; }
+  .item img { max-width: 100%; border-radius: 4px; margin-top: 4px; border: 1px solid var(--line); }
+  .item .note { width: 100%; margin-top: 4px; font-size: 12px; }
+  .x { border: none; background: none; padding: 0 4px; color: var(--muted); }
+  .chat .m { margin-bottom: 10px; white-space: pre-wrap; }
+  .chat .m.user { color: var(--muted); }
+  .chat .m.assistant { border-left: 3px solid var(--line); padding-left: 8px; }
+  footer { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 8px; }
+  textarea { width: 100%; resize: vertical; min-height: 54px; }
+  .warn { font-size: 11px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="row">
+  <h1 class="grow">Bóveda <span id="count" class="muted"></span></h1>
+  <span id="memPill" class="pill muted" title="RAM: se borra al cerrar Chrome">RAM</span>
+</div>
+<div class="row card" style="margin-top:6px;padding:6px 10px">
+  <label class="grow" style="display:flex;gap:6px;align-items:center;cursor:pointer">
+    <input type="checkbox" id="research"> <b>Modo investigación</b> <span class="muted" style="font-size:11px">(todo lo que selecciones se guarda solo)</span>
+  </label>
+</div>
+<div class="tabs">
+  <button data-t="items" class="on">Elementos</button>
+  <button data-t="mem">Memoria</button>
+  <button data-t="hist">Historial</button>
+  <button data-t="iocs">IOCs</button>
+</div>
+
+<div id="items" class="pane"></div>
+<div id="mem" class="pane" hidden></div>
+<div id="hist" class="pane" hidden></div>
+<div id="iocs" class="pane" hidden></div>
+
+<footer>
+  <textarea id="input" placeholder="Escribe una nota y Enter para guardarla.&#10;Comandos: «guarda esto» (selección) · «guarda esto en engram» · «guarda la página» · «guarda captura» · «guarda el análisis» (VT, IP, alertas) · «guarda los subdominios» · «guarda: texto».&#10;Comandos directos a Engram: «engram: <texto>» guarda · «memoria: <término>» busca."></textarea>
+  <div class="row" style="margin-top:6px">
+    <div class="btns grow">
+      <button id="bSel" title="Alt+Shift+S">+ Selección</button>
+      <button id="bPage">+ Página</button>
+      <button id="bShot" title="Alt+Shift+X">+ Captura</button>
+    </div>
+    <button id="bSend" class="primary">Guardar</button>
+  </div>
+  <div class="btns" style="margin-top:6px">
+    <button id="bMd">Exportar todo .md</button>
+    <button id="bJson">Exportar todo .json</button>
+    <button id="bClear">Vaciar</button>
+  </div>
+  <div id="status" class="warn" style="margin-top:4px"></div>
+</footer>
+<script type="module" src="panel.js"></script>
+</body>
+</html>
