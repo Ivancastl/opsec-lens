@@ -1,23 +1,31 @@
 import "../lib/presets.js";
 import { getSettings, saveSettings, esc } from "../lib/util.js";
+import { initI18n, applyTranslations, t, getLanguage, setLanguagePreference } from "../lib/i18n.js";
 
 const $ = (id) => document.getElementById(id);
 const SRC = [
-  ["ipinfo", "ipinfo", "Token opcional (sin token: ~1,000 consultas/día por IP)", true],
-  ["vt", "VirusTotal", "API v3 · gratis: 4/min, 500/día", true],
-  ["abuseipdb", "AbuseIPDB", "API v2 · gratis: 1,000/día", true],
-  ["urlscan", "urlscan.io", "Búsqueda de escaneos previos (key opcional; obligatoria para escanear)", true],
-  ["urlhaus", "URLhaus (abuse.ch)", "Auth-Key gratuita en auth.abuse.ch", true],
-  ["gsb", "Google Safe Browsing", "Envía la URL completa a Google — desactivado por defecto", true],
-  ["shodan", "Shodan", "Puertos y CVEs del host. Sin key usa InternetDB (gratis); con key, Shodan completo", true],
-  ["rdap", "RDAP (edad del dominio)", "Sin key", false],
-  ["doh", "DNS sobre HTTPS", "Solo si Chrome no reporta la IP (Cloudflare)", false],
-  ["ransomware", "ransomware.live", "¿El dominio fue víctima de ransomware? Sin key", false],
-  ["threatfox", "ThreatFox (abuse.ch)", "IOCs de C2/malware por dominio o IP · Auth-Key gratuita en auth.abuse.ch", true]
+  { k: "ipinfo", name: "ipinfo", hintKey: "options.src.ipinfo.hint", hasKey: true },
+  { k: "vt", name: "VirusTotal", hintKey: "options.src.vt.hint", hasKey: true },
+  { k: "abuseipdb", name: "AbuseIPDB", hintKey: "options.src.abuseipdb.hint", hasKey: true },
+  { k: "urlscan", name: "urlscan.io", hintKey: "options.src.urlscan.hint", hasKey: true },
+  { k: "urlhaus", name: "URLhaus (abuse.ch)", hintKey: "options.src.urlhaus.hint", hasKey: true },
+  { k: "gsb", name: "Google Safe Browsing", hintKey: "options.src.gsb.hint", hasKey: true },
+  { k: "shodan", name: "Shodan", hintKey: "options.src.shodan.hint", hasKey: true },
+  { k: "rdap", name: "RDAP", nameKey: "options.src.rdap.name", hintKey: "options.src.rdap.hint", hasKey: false },
+  { k: "doh", name: "DNS over HTTPS", nameKey: "options.src.doh.name", hintKey: "options.src.doh.hint", hasKey: false },
+  { k: "ransomware", name: "ransomware.live", nameKey: "options.src.ransomware.name", hintKey: "options.src.ransomware.hint", hasKey: false },
+  { k: "threatfox", name: "ThreatFox (abuse.ch)", hintKey: "options.src.threatfox.hint", hasKey: true }
 ];
 
+await initI18n();
+
 const s = await getSettings();
-$("preset").innerHTML = Object.entries(globalThis.OSP_PRESETS).map(([k, p]) => `<option value="${k}">${esc(p.label)}</option>`).join("");
+
+$("language").value = getLanguage();
+$("language").onchange = (e) => setLanguagePreference(e.target.value);
+
+$("preset").innerHTML = Object.entries(globalThis.OSP_PRESETS).map(([k, p]) =>
+  `<option value="${k}"${p.labelKey ? ` data-i18n="${p.labelKey}"` : ""}>${esc(p.label)}</option>`).join("");
 $("preset").value = s.preset;
 $("webrtc").checked = s.webrtc;
 $("rotate").checked = !!s.rotate;
@@ -38,11 +46,14 @@ $("src_fofa").checked = !!s.sources.fofa;
 $("key_fofaEmail").value = s.keys.fofaEmail || "";
 $("key_fofaKey").value = s.keys.fofaKey || "";
 
-$("sources").innerHTML = SRC.map(([k, name, hint, hasKey]) => `
-  <label class="chk"><input type="checkbox" data-src="${k}" ${s.sources[k] ? "checked" : ""}> ${name}</label>
-  <div>${hasKey ? `<input type="password" data-key="${k}" value="${esc(s.keys[k] || "")}" placeholder="API key" autocomplete="off">` : ""}
-    <div class="hint">${hint}</div></div>`).join("");
+$("sources").innerHTML = SRC.map(({ k, name, nameKey, hintKey, hasKey }) => `
+  <label class="chk"><input type="checkbox" data-src="${k}" ${s.sources[k] ? "checked" : ""}> <span${nameKey ? ` data-i18n="${nameKey}"` : ""}>${name}</span></label>
+  <div>${hasKey ? `<input type="password" data-key="${k}" value="${esc(s.keys[k] || "")}" data-i18n-placeholder="options.apiKeyPlaceholder" placeholder="API key" autocomplete="off">` : ""}
+    <div class="hint" data-i18n="${hintKey}">${esc(t(hintKey))}</div></div>`).join("");
 
+// Translate the freshly rendered dynamic markup.
+applyTranslations($("sources"));
+applyTranslations($("preset"));
 
 $("save").onclick = async () => {
   const keys = {}, sources = {};
@@ -61,5 +72,5 @@ $("save").onclick = async () => {
   });
   if ($("persistVault").checked !== (s.persistVault === true)) await chrome.runtime.sendMessage({ type: "setPersist", on: $("persistVault").checked });
   await chrome.runtime.sendMessage({ type: "applySettings" });
-  $("msg").textContent = "Guardado. Recarga las pestañas abiertas para aplicar la huella.";
+  $("msg").textContent = t("options.savedMsg");
 };

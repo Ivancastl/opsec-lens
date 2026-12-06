@@ -1,4 +1,5 @@
 import { esc, fmtDate } from "../lib/util.js";
+import { initI18n, t, getLanguage } from "../lib/i18n.js";
 
 const $ = (id) => document.getElementById(id);
 const qTab = new URLSearchParams(location.search).get("tab");
@@ -8,10 +9,28 @@ const send = (m) => chrome.runtime.sendMessage({ tabId: tab.id, ...m });
 let presetsLoaded = false;
 let crtOpen = false;
 
+await initI18n({ onChange: () => { presetsLoaded = false; load(); } });
+
+const presetLabel = (p) => (p && p.labelKey ? t(p.labelKey) : (p?.label || ""));
+const findingText = (f) => (f && f.i18nKey ? t(f.i18nKey, f.i18nParams) : (f?.msg || ""));
+const locale = () => (getLanguage() === "ru" ? "ru-RU" : "en-US");
+
+function levelInfo(level) {
+  const map = {
+    high: [t("level.high"), "high"],
+    medium: [t("level.medium"), "medium"],
+    low: [t("level.low"), "low"],
+    pending: [t("level.pending"), "muted"],
+    skipped: [t("level.skipped"), "muted"],
+    idle: [t("level.idle"), "muted"]
+  };
+  return map[level] || ["—", "muted"];
+}
+
 async function load() {
   const { state: s, settings, presets, activePreset } = await send({ type: "getState" });
   if (!presetsLoaded) {
-    $("preset").innerHTML = Object.entries(presets).map(([k, p]) => `<option value="${k}">${esc(p.label)}</option>`).join("");
+    $("preset").innerHTML = Object.entries(presets).map(([k, p]) => `<option value="${k}">${esc(presetLabel(p))}</option>`).join("");
     $("preset").value = settings.preset;
     presetsLoaded = true;
   }
@@ -31,13 +50,13 @@ async function load() {
 function presetNote(st, activePreset, presets) {
   const p = st.preset;
   const n = [];
-  if (p === "random") n.push(`🎲 Aleatorio: ahora «${esc((presets && presets[activePreset]?.label) || activePreset)}».`);
-  if (st.rotate) n.push(`Rotando sola cada ${st.rotateMinutes||10} min.`);
-  if (p === "off") n.push("Sin cambios de huella.");
-  else if (p === "googlebot" || p === "bingbot") n.push("Solo cambia el header; JS ve tu navegador real.");
-  else n.push("UA, Client Hints, pantalla, GPU, núcleos, canvas y audio coherentes. Recarga la pestaña para aplicar.");
-  n.push(st.webrtc ? "WebRTC protegido." : "WebRTC SIN protección.");
-  n.push("No cubre: TLS/JA4, TCP/IP, workers.");
+  if (p === "random") n.push(t("popup.presetRandomNote", { label: esc(presetLabel(presets?.[activePreset]) || activePreset) }));
+  if (st.rotate) n.push(t("popup.presetRotate", { minutes: st.rotateMinutes || 10 }));
+  if (p === "off") n.push(t("popup.presetOff"));
+  else if (p === "googlebot" || p === "bingbot") n.push(t("popup.presetBot"));
+  else n.push(t("popup.presetCoherent"));
+  n.push(st.webrtc ? t("popup.webrtcOn") : t("popup.webrtcOff"));
+  n.push(t("popup.coverage"));
   $("presetNote").textContent = n.join(" ");
 }
 
@@ -52,22 +71,20 @@ $("auto").onchange = (e) => send({ type: "setAuto", on: e.target.checked });
 $("openOpts").onclick = () => chrome.runtime.openOptionsPage();
 $("openVault").onclick = async () => { await chrome.sidePanel.open({ windowId: tab.windowId }); window.close(); };
 
-const LV = { high: ["ALTO", "high"], medium: ["MEDIO", "medium"], low: ["BAJO", "low"], pending: ["ANALIZANDO…", "muted"], skipped: ["SIN CONSULTA", "muted"], idle: ["SIN ANALIZAR", "muted"] };
-
-// ---------- Google Dorks para el dominio actual ----------
+// ---------- Google Dorks for the current domain ----------
 function dorkList(d) {
   return [
-    ["PHP + parámetros", `site:${d} ext:php inurl:?`],
-    ["API endpoints", `site:${d} inurl:api | inurl:rest | inurl:v1 | inurl:v2 | inurl:v3`],
-    ["Extensiones jugosas", `site:${d} ext:log | ext:txt | ext:conf | ext:cnf | ext:ini | ext:env | ext:sh | ext:bak | ext:backup | ext:swp | ext:old | ext:git | ext:svn | ext:htpasswd | ext:htaccess | ext:json`],
-    ["Palabras en inurl", `inurl:conf | inurl:env | inurl:cgi | inurl:bin | inurl:etc | inurl:root | inurl:sql | inurl:backup | inurl:admin | inurl:php site:${d}`],
-    ["Errores de servidor", `inurl:error | intitle:exception | intitle:failure | intitle:"server at" | inurl:exception | "database error" | "SQL syntax" | "undefined index" | "unhandled exception" | "stack trace" site:${d}`],
-    ["Logins / paneles", `site:${d} inurl:login | inurl:signin | inurl:admin | intitle:login | inurl:portal | inurl:dashboard`],
-    ["Documentos", `site:${d} ext:pdf | ext:doc | ext:docx | ext:xls | ext:xlsx | ext:csv | ext:ppt`],
-    ["Directorios abiertos", `site:${d} intitle:"index of" | inurl:"/uploads/" | inurl:"/files/" | inurl:"/backup/"`],
-    ["Subdominios (dork)", `site:*.${d} -www`],
-    ["Credenciales/secretos", `site:${d} "api_key" | "apikey" | "client_secret" | "password" | "BEGIN RSA PRIVATE KEY" | "aws_access_key_id"`],
-    ["Pegados/leaks", `site:pastebin.com | site:gist.github.com | site:trello.com | site:jsfiddle.net "${d}"`]
+    [t("dork.php"), `site:${d} ext:php inurl:?`],
+    [t("dork.api"), `site:${d} inurl:api | inurl:rest | inurl:v1 | inurl:v2 | inurl:v3`],
+    [t("dork.ext"), `site:${d} ext:log | ext:txt | ext:conf | ext:cnf | ext:ini | ext:env | ext:sh | ext:bak | ext:backup | ext:swp | ext:old | ext:git | ext:svn | ext:htpasswd | ext:htaccess | ext:json`],
+    [t("dork.inurl"), `inurl:conf | inurl:env | inurl:cgi | inurl:bin | inurl:etc | inurl:root | inurl:sql | inurl:backup | inurl:admin | inurl:php site:${d}`],
+    [t("dork.errors"), `inurl:error | intitle:exception | intitle:failure | intitle:"server at" | inurl:exception | "database error" | "SQL syntax" | "undefined index" | "unhandled exception" | "stack trace" site:${d}`],
+    [t("dork.logins"), `site:${d} inurl:login | inurl:signin | inurl:admin | intitle:login | inurl:portal | inurl:dashboard`],
+    [t("dork.docs"), `site:${d} ext:pdf | ext:doc | ext:docx | ext:xls | ext:xlsx | ext:csv | ext:ppt`],
+    [t("dork.dirs"), `site:${d} intitle:"index of" | inurl:"/uploads/" | inurl:"/files/" | inurl:"/backup/"`],
+    [t("dork.subs"), `site:*.${d} -www`],
+    [t("dork.secrets"), `site:${d} "api_key" | "apikey" | "client_secret" | "password" | "BEGIN RSA PRIVATE KEY" | "aws_access_key_id"`],
+    [t("dork.leaks"), `site:pastebin.com | site:gist.github.com | site:trello.com | site:jsfiddle.net "${d}"`]
   ];
 }
 const dorkUrl = (q) => "https://www.google.com/search?q=" + encodeURIComponent(q);
@@ -75,22 +92,27 @@ function dorkButtons(d) {
   return dorkList(d).map(([name, q], i) => `<a href="${dorkUrl(q)}" target="_blank" title="${esc(q)}"><button data-dork="${i}">${esc(name)}</button></a>`).join("");
 }
 
+const patternLabel = (k) => {
+  const v = t("pattern." + k);
+  return v === "pattern." + k ? k : v;
+};
+
 function vtLine(v) {
-  if (!v) return '<span class="muted">sin API key</span>';
+  if (!v) return `<span class="muted">${t("popup.noApiKey")}</span>`;
   if (v.error) return `<span class="muted">${esc(v.error)}</span>`;
-  if (v.notFound) return '<span class="muted">sin reporte</span>';
+  if (v.notFound) return `<span class="muted">${t("popup.noReport")}</span>`;
   const cls = v.malicious >= 3 ? "high" : v.malicious ? "medium" : "low";
-  return `<span class="${cls}">${v.malicious} malicioso · ${v.suspicious} sospechoso</span> <span class="muted">/ ${v.malicious + v.suspicious + v.harmless + v.undetected}</span>`
+  return `<span class="${cls}">${t("popup.maliciousSuspicious", { m: v.malicious, s: v.suspicious })}</span> <span class="muted">${t("popup.ofTotal", { total: v.malicious + v.suspicious + v.harmless + v.undetected })}</span>`
     + (v.engines?.length ? `<div class="muted" style="font-size:11px">${esc(v.engines.join(" · "))}</div>` : "");
 }
 
 function render(s, st) {
   if (!s) {
-    $("main").innerHTML = `<p class="muted" style="margin-top:12px">Sin datos para esta pestaña. Recarga la página (la extensión necesita ver la navegación).</p>`;
+    $("main").innerHTML = `<p class="muted" style="margin-top:12px">${t("popup.noData")}</p>`;
     return;
   }
   const I = s.intel || {};
-  const [lvTxt, lvCls] = LV[s.level] || ["—", "muted"];
+  const [lvTxt, lvCls] = levelInfo(s.level);
   const ip = I.ipinfo;
   const enc = encodeURIComponent;
   let html = `
@@ -98,111 +120,110 @@ function render(s, st) {
     <div class="row">
       <div class="grow">
         <div class="mono" style="font-size:13px;font-weight:600">${esc(s.host)}</div>
-        <div class="muted" style="font-size:11px">Dominio raíz: ${esc(s.reg)} · ${s.proto === "https:" ? "HTTPS" : '<span class="high">HTTP</span>'}</div>
+        <div class="muted" style="font-size:11px">${t("popup.rootDomain")}: ${esc(s.reg)} · ${s.proto === "https:" ? "HTTPS" : '<span class="high">HTTP</span>'}</div>
       </div>
       <div style="text-align:right">
         <div class="score ${lvCls}">${["skipped","pending","idle"].includes(s.level) ? "–" : s.score}</div>
         <div class="${lvCls}" style="font-size:11px;font-weight:600">${lvTxt}</div>
       </div>
     </div>
-    ${s.skipped ? `<div class="muted" style="font-size:11px;margin-top:4px">${esc(s.skipped)}</div>` : ""}
+    ${(s.skippedKey || s.skipped) ? `<div class="muted" style="font-size:11px;margin-top:4px">${esc(s.skippedKey ? t(s.skippedKey, s.skippedParams) : s.skipped)}</div>` : ""}
   </div>`;
 
   if (s.findings?.length) {
-    html += `<h2>Alertas</h2><ul class="findings">${s.findings.map(f => `<li class="${f.sev}">${esc(f.msg)}</li>`).join("")}</ul>`;
+    html += `<h2>${t("popup.alerts")}</h2><ul class="findings">${s.findings.map(f => `<li class="${f.sev}">${esc(findingText(f))}</li>`).join("")}</ul>`;
   }
 
-  html += `<h2>Infraestructura</h2><div class="kv">
+  html += `<h2>${t("popup.infrastructure")}</h2><div class="kv">
     <div>IP</div><div class="mono">${esc(s.ip || "—")} ${s.ipSource && s.ipSource !== "chrome" ? `<span class="muted">(${esc(s.ipSource)})</span>` : ""}</div>
-    <div>Proveedor</div><div>${ip?.error ? `<span class="muted">${esc(ip.error)}</span>` : esc(ip?.org || "—")}</div>
-    <div>Ubicación</div><div>${esc([ip?.city, ip?.region, ip?.country].filter(Boolean).join(", ") || "—")}${ip?.anycast ? ' <span class="muted">(anycast)</span>' : ""}</div>
+    <div>${t("popup.provider")}</div><div>${ip?.error ? `<span class="muted">${esc(ip.error)}</span>` : esc(ip?.org || "—")}</div>
+    <div>${t("popup.location")}</div><div>${esc([ip?.city, ip?.region, ip?.country].filter(Boolean).join(", ") || "—")}${ip?.anycast ? ' <span class="muted">(anycast)</span>' : ""}</div>
     <div>rDNS</div><div class="mono">${esc(ip?.hostname || "—")}</div>
-    <div>Registro</div><div>${I.rdap?.created ? `${fmtDate(I.rdap.created)} <span class="muted">(${I.rdap.ageDays} días)</span>` : `<span class="muted">${esc(I.rdap?.error || (I.rdap?.notFound ? "RDAP sin datos" : "—"))}</span>`}</div>
-    <div>Registrar</div><div>${esc(I.rdap?.registrar || "—")}</div>
+    <div>${t("popup.registration")}</div><div>${I.rdap?.created ? t("popup.ageDays", { date: fmtDate(I.rdap.created), days: I.rdap.ageDays }) : `<span class="muted">${esc(I.rdap?.error || (I.rdap?.notFound ? t("popup.rdapNoData") : "—"))}</span>`}</div>
+    <div>${t("popup.registrar")}</div><div>${esc(I.rdap?.registrar || "—")}</div>
   </div>`;
 
   const tfL = [I.threatfox, I.threatfoxIp].filter(x => x && x.found);
   const tfAny = I.threatfox || I.threatfoxIp;
-  const tfMw = esc([...new Set(tfL.flatMap(t => t.malwares || []))].join(", "));
-  const tfCount = tfL.reduce((a, t) => a + (t.total || 0), 0);
-  const tfTxt = !tfAny ? '<span class="muted">sin key</span>' : tfAny.error ? `<span class="muted">${esc(tfAny.error)}</span>`
-    : tfL.length ? `<span class="high">${tfCount} IOC · ${tfMw}</span>` : '<span class="low">sin registros</span>';
+  const tfMw = esc([...new Set(tfL.flatMap(tf => tf.malwares || []))].join(", "));
+  const tfCount = tfL.reduce((a, tf) => a + (tf.total || 0), 0);
+  const tfTxt = !tfAny ? `<span class="muted">${t("popup.noKey")}</span>` : tfAny.error ? `<span class="muted">${esc(tfAny.error)}</span>`
+    : tfL.length ? `<span class="high">${t("popup.iocSummary", { count: tfCount, malware: tfMw })}</span>` : `<span class="low">${t("popup.noRecords")}</span>`;
   const rwTxt = !I.ransomware ? '<span class="muted">—</span>' : I.ransomware.error ? `<span class="muted">${esc(I.ransomware.error)}</span>`
-    : I.ransomware.found ? `<span class="high">VÍCTIMA · ${esc([...new Set(I.ransomware.hits.map(h => h.group).filter(Boolean))].join(", "))}</span>` : '<span class="low">sin registros</span>';
-  html += `<h2>Reputación</h2><div class="kv">
-    <div>VT dominio</div><div>${vtLine(I.vtDomain)}${I.vtDomain?.queried && I.vtDomain.queried !== s.host ? ` <span class="muted">(${esc(I.vtDomain.queried)})</span>` : ""}</div>
-    <div>VT IP</div><div>${vtLine(I.vtIP)}</div>
-    <div>AbuseIPDB</div><div>${!I.abuse ? '<span class="muted">sin API key</span>' : I.abuse.error ? `<span class="muted">${esc(I.abuse.error)}</span>` :
-      `<span class="${I.abuse.score >= 50 ? "high" : I.abuse.score >= 10 ? "medium" : "low"}">${I.abuse.score}%</span> · ${I.abuse.reports} reportes${I.abuse.usage ? ` <span class="muted">· ${esc(I.abuse.usage)}</span>` : ""}`}</div>
-    <div>URLhaus</div><div>${!I.urlhaus ? '<span class="muted">sin API key</span>' : I.urlhaus.error ? `<span class="muted">${esc(I.urlhaus.error)}</span>` :
-      I.urlhaus.found ? `<span class="high">${I.urlhaus.total} URL(s), ${I.urlhaus.online} en línea</span>` : '<span class="low">sin registros</span>'}</div>
-    <div>Safe Browsing</div><div>${!I.gsb ? '<span class="muted">desactivado</span>' : I.gsb.error ? `<span class="muted">${esc(I.gsb.error)}</span>` :
-      I.gsb.matches.length ? `<span class="high">${esc(I.gsb.matches.join(", "))}</span>` : '<span class="low">limpio</span>'}</div>
-    <div>urlscan</div><div>${!I.urlscan ? "—" : I.urlscan.error ? `<span class="muted">${esc(I.urlscan.error)}</span>` :
-      `${I.urlscan.total} escaneo(s)${I.urlscan.last ? ` · último ${fmtDate(I.urlscan.last.date)} <a href="${esc(I.urlscan.last.result)}" target="_blank">ver</a>` : ""}`}</div>
-    <div>Shodan</div><div>${!I.shodan ? '<span class="muted">—</span>' : I.shodan.error ? `<span class="muted">${esc(I.shodan.error)}</span>` : I.shodan.notFound ? '<span class="low">sin registros</span>' :
-      `${(I.shodan.ports || []).length ? "puertos " + esc((I.shodan.ports || []).join(", ")) : "sin puertos"}${I.shodan.vulns?.length ? ` · <span class="high">${I.shodan.vulns.length} CVE</span>` : ""} <span class="muted">(${esc(I.shodan.source || "")})</span>`}</div>
-    <div>FOFA</div><div>${!I.fofa ? '<span class="muted">sin key</span>' : I.fofa.error ? `<span class="muted">${esc(I.fofa.error)}</span>` :
-      `${I.fofa.total} host(s)${I.fofa.ports?.length ? " · puertos " + esc(I.fofa.ports.join(", ")) : ""}`}</div>
-    <div>ransomware.live</div><div>${rwTxt}</div>
-    <div>ThreatFox</div><div>${tfTxt}</div>
+    : I.ransomware.found ? `<span class="high">${t("popup.victimGroups", { groups: esc([...new Set(I.ransomware.hits.map(h => h.group).filter(Boolean))].join(", ")) })}</span>` : `<span class="low">${t("popup.noRecords")}</span>`;
+  html += `<h2>${t("popup.reputation")}</h2><div class="kv">
+    <div>${t("popup.vtDomain")}</div><div>${vtLine(I.vtDomain)}${I.vtDomain?.queried && I.vtDomain.queried !== s.host ? ` <span class="muted">(${esc(I.vtDomain.queried)})</span>` : ""}</div>
+    <div>${t("popup.vtIP")}</div><div>${vtLine(I.vtIP)}</div>
+    <div>AbuseIPDB</div><div>${!I.abuse ? `<span class="muted">${t("popup.noApiKey")}</span>` : I.abuse.error ? `<span class="muted">${esc(I.abuse.error)}</span>` :
+      `<span class="${I.abuse.score >= 50 ? "high" : I.abuse.score >= 10 ? "medium" : "low"}">${I.abuse.score}%</span> · ${I.abuse.reports} ${t("common.reports")}${I.abuse.usage ? ` <span class="muted">· ${esc(I.abuse.usage)}</span>` : ""}`}</div>
+    <div>URLhaus</div><div>${!I.urlhaus ? `<span class="muted">${t("popup.noApiKey")}</span>` : I.urlhaus.error ? `<span class="muted">${esc(I.urlhaus.error)}</span>` :
+      I.urlhaus.found ? `<span class="high">${t("popup.urlCount", { n: I.urlhaus.total, online: I.urlhaus.online })}</span>` : `<span class="low">${t("popup.noRecords")}</span>`}</div>
+    <div>Safe Browsing</div><div>${!I.gsb ? `<span class="muted">${t("popup.disabled")}</span>` : I.gsb.error ? `<span class="muted">${esc(I.gsb.error)}</span>` :
+      I.gsb.matches.length ? `<span class="high">${esc(I.gsb.matches.join(", "))}</span>` : `<span class="low">${t("popup.clean")}</span>`}</div>
+    <div>${t("popup.urlscan")}</div><div>${!I.urlscan ? "—" : I.urlscan.error ? `<span class="muted">${esc(I.urlscan.error)}</span>` :
+      `${t("popup.scanCount", { n: I.urlscan.total })}${I.urlscan.last ? ` · ${t("popup.lastScan", { date: fmtDate(I.urlscan.last.date) })} <a href="${esc(I.urlscan.last.result)}" target="_blank">${t("common.view")}</a>` : ""}`}</div>
+    <div>${t("popup.shodan")}</div><div>${!I.shodan ? '<span class="muted">—</span>' : I.shodan.error ? `<span class="muted">${esc(I.shodan.error)}</span>` : I.shodan.notFound ? `<span class="low">${t("popup.noRecords")}</span>` :
+      `${(I.shodan.ports || []).length ? t("popup.ports", { list: esc((I.shodan.ports || []).join(", ")) }) : t("popup.noPorts")}${I.shodan.vulns?.length ? ` · <span class="high">${t("popup.cveCount", { n: I.shodan.vulns.length })}</span>` : ""} <span class="muted">(${esc(I.shodan.source || "")})</span>`}</div>
+    <div>${t("popup.fofa")}</div><div>${!I.fofa ? `<span class="muted">${t("popup.noKey")}</span>` : I.fofa.error ? `<span class="muted">${esc(I.fofa.error)}</span>` :
+      `${t("popup.hostCount", { n: I.fofa.total })}${I.fofa.ports?.length ? " · " + t("popup.ports", { list: esc(I.fofa.ports.join(", ")) }) : ""}`}</div>
+    <div>${t("popup.ransomware")}</div><div>${rwTxt}</div>
+    <div>${t("popup.threatfox")}</div><div>${tfTxt}</div>
   </div>`;
 
-  // Tecnologías detectadas (estilo Wappalyzer) + CVEs
+  // Detected technologies (Wappalyzer style) + CVEs
   const allTech = [...(s.signals?.tech || []), ...(s.headerTech || [])];
   if (allTech.length || s.server) {
-    html += `<h2>Tecnologías</h2>`;
-    if (s.server) html += `<div class="muted" style="font-size:11px;margin-bottom:4px">Server: ${esc(s.server)}${s.poweredBy ? " · " + esc(s.poweredBy) : ""}</div>`;
-    html += `<div class="btns" style="margin-bottom:6px">${allTech.map(t => `<span class="pill">${esc(t.name)}${t.version ? " " + esc(t.version) : ""}</span>`).join(" ")}</div>
-      <button id="bCves">Buscar CVEs de estas tecnologías</button>`;
+    html += `<h2>${t("popup.technologies")}</h2>`;
+    if (s.server) html += `<div class="muted" style="font-size:11px;margin-bottom:4px">${t("popup.server")}: ${esc(s.server)}${s.poweredBy ? " · " + esc(s.poweredBy) : ""}</div>`;
+    html += `<div class="btns" style="margin-bottom:6px">${allTech.map(tc => `<span class="pill">${esc(tc.name)}${tc.version ? " " + esc(tc.version) : ""}</span>`).join(" ")}</div>
+      <button id="bCves">${t("popup.searchCves")}</button>`;
     if (I.cve?.length) {
       html += I.cve.map(c => `<div class="card" style="margin-top:6px">
-        <div style="font-weight:600;font-size:12px">${esc(c.name)}${c.version ? " " + esc(c.version) : ""} <span class="muted">· ${c.total} CVE(s)</span></div>
+        <div style="font-weight:600;font-size:12px">${esc(c.name)}${c.version ? " " + esc(c.version) : ""} <span class="muted">· ${t("popup.cveTechCount", { n: c.total })}</span></div>
         ${(c.cves || []).slice(0, 8).map(x => `<div style="font-size:11px"><a href="https://nvd.nist.gov/vuln/detail/${esc(x.id)}" target="_blank">${esc(x.id)}</a> ${x.score != null ? `<span class="${x.score >= 7 ? "high" : x.score >= 4 ? "medium" : "low"}">${x.score}</span>` : ""} <span class="muted">${esc((x.desc || "").slice(0, 70))}</span></div>`).join("")}
       </div>`).join("");
     }
   }
 
-  // Patrones sospechosos de la página (Telegram, C2, exfil…)
+  // Suspicious page patterns (Telegram, C2, exfil…)
   const pat = s.signals?.patterns;
   if (pat && Object.keys(pat).length) {
-    const labels = { telegram: "Telegram", telegramBot: "Bot Telegram", discordWebhook: "Webhook Discord", discordInvite: "Discord", discordCdn: "CDN Discord", tunnel: "Túnel", pastebin: "Pastebin", anonFiles: "Hosting anónimo", onion: "Tor .onion", ipPort: "IP:puerto", base64Blob: "Base64", powershell: "PowerShell/LOLbin", webshell: "Webshell", cookieTheft: "Robo de cookies", jsObfuscation: "JS ofuscado", xssReflect: "XSS reflejado", walletDrainer: "Wallet drainer", crypto: "Cripto" };
-    html += `<h2>Patrones en la página</h2><div class="kv">` +
-      Object.entries(pat).map(([k, v]) => `<div>${esc(labels[k] || k)}</div><div class="mono" style="font-size:11px">${v.slice(0, 6).map(esc).join("<br>")}</div>`).join("") + `</div>`;
+    html += `<h2>${t("popup.patterns")}</h2><div class="kv">` +
+      Object.entries(pat).map(([k, v]) => `<div>${esc(patternLabel(k))}</div><div class="mono" style="font-size:11px">${v.slice(0, 6).map(esc).join("<br>")}</div>`).join("") + `</div>`;
   }
 
   const cf = s.cookieFlags;
   const reads = Object.entries(s.cookieReads || {}).sort((a, b) => b[1] - a[1]);
-  html += `<h2>Cookies y terceros</h2><div class="kv">
-    <div>Cookies</div><div>${cf ? `${cf.total} total · ${cf.noHttpOnly} sin HttpOnly${cf.noSecure != null ? ` · ${cf.noSecure} sin Secure` : ""} · ${cf.sameSiteNone} SameSite=None` : "—"}</div>
-    <div>Terceros</div><div>${s.third.length} dominio(s)</div>
-    <div>Exfiltración</div><div>${s.exfil.length ? `<span class="high">${s.exfil.length} evento(s)</span>` : '<span class="low">ninguna detectada</span>'}</div>
+  html += `<h2>${t("popup.cookiesThird")}</h2><div class="kv">
+    <div>${t("popup.cookies")}</div><div>${cf ? t("popup.cookiesSummary", { total: cf.total, noHttpOnly: cf.noHttpOnly, noSecure: cf.noSecure != null ? cf.noSecure : "—", sameSiteNone: cf.sameSiteNone }) : "—"}</div>
+    <div>${t("popup.thirdParties")}</div><div>${t("popup.domainCount", { n: s.third.length })}</div>
+    <div>${t("popup.exfiltration")}</div><div>${s.exfil.length ? `<span class="high">${t("popup.eventCount", { n: s.exfil.length })}</span>` : `<span class="low">${t("popup.noneDetected")}</span>`}</div>
   </div>
-  ${reads.length ? `<details><summary>Scripts que tocan document.cookie (${reads.length})</summary><div class="mono" style="font-size:11px">${reads.map(([k, n]) => `${esc(k)} ×${n}`).join("<br>")}</div></details>` : ""}
-  ${s.third.length ? `<details><summary>Dominios de terceros</summary><div class="mono" style="font-size:11px">${s.third.map(esc).join(", ")}</div></details>` : ""}`;
+  ${reads.length ? `<details><summary>${t("popup.scriptsTouchCookie", { n: reads.length })}</summary><div class="mono" style="font-size:11px">${reads.map(([k, n]) => `${esc(k)} ×${n}`).join("<br>")}</div></details>` : ""}
+  ${s.third.length ? `<details><summary>${t("popup.thirdPartyDomains")}</summary><div class="mono" style="font-size:11px">${s.third.map(esc).join(", ")}</div></details>` : ""}`;
 
   if (I.crt || crtOpen) {
     const c = I.crt;
-    const srcLine = c?.sources ? `<div class="muted" style="font-size:11px;margin-bottom:4px">Fuentes — certspotter: ${esc(c.sources.certspotter)} · crt.sh: ${esc(c.sources.crtsh)} · rapiddns: ${esc(c.sources.rapiddns)}</div>` : "";
-    html += `<h2>Subdominios (CT)</h2>${!c ? '<p class="muted">Consultando certspotter + crt.sh + rapiddns…</p>' : c.error ? `<p class="muted">${esc(c.error)}</p>${srcLine}` : `${srcLine}<div class="kv">
-      <div>Subdominios</div><div><b>${c.subdomains.length}</b></div>
-      <div>Emisor cert</div><div>${esc(c.current?.issuer?.replace(/^.*?O=([^,]+).*$/, "$1") || "—")}</div>
-      <div>Vigencia</div><div>${c.current ? `${fmtDate(c.current.from)} → ${fmtDate(c.current.to)}` : "—"}</div>
-    </div><details><summary>Ver subdominios</summary><div class="mono" style="font-size:11px">${c.subdomains.map(esc).join("<br>")}</div></details>`}`;
+    const srcLine = c?.sources ? `<div class="muted" style="font-size:11px;margin-bottom:4px">${t("popup.sourcesLine", { cs: esc(c.sources.certspotter), crt: esc(c.sources.crtsh), rd: esc(c.sources.rapiddns) })}</div>` : "";
+    html += `<h2>${t("popup.subdomainsCT")}</h2>${!c ? `<p class="muted">${t("popup.queryingSubs")}</p>` : c.error ? `<p class="muted">${esc(c.error)}</p>${srcLine}` : `${srcLine}<div class="kv">
+      <div>${t("popup.subdomains")}</div><div><b>${c.subdomains.length}</b></div>
+      <div>${t("popup.certIssuer")}</div><div>${esc(c.current?.issuer?.replace(/^.*?O=([^,]+).*$/, "$1") || "—")}</div>
+      <div>${t("popup.validity")}</div><div>${c.current ? `${fmtDate(c.current.from)} → ${fmtDate(c.current.to)}` : "—"}</div>
+    </div><details><summary>${t("popup.viewSubdomains")}</summary><div class="mono" style="font-size:11px">${c.subdomains.map(esc).join("<br>")}</div></details>`}`;
   }
 
-  html += `<h2>Acciones</h2><div class="btns">
-    <button id="bAnalyze" class="primary">${s.analyzing ? "Analizando…" : "Analizar"}</button>
-    <button id="bCrt">Subdominios</button>
-    <button id="bScan" title="urlscan visita el sitio por ti (visibilidad unlisted)">Escanear en urlscan</button>
-    <button id="bSave">Guardar página</button>
-    <button id="bIntel">Guardar análisis</button>
-    <button id="bExpHtml" class="primary">Informe HTML</button>
+  html += `<h2>${t("popup.actions")}</h2><div class="btns">
+    <button id="bAnalyze" class="primary">${s.analyzing ? t("popup.analyzing") : t("popup.analyze")}</button>
+    <button id="bCrt">${t("popup.subdomains")}</button>
+    <button id="bScan" title="${t("popup.scanTitle")}">${t("popup.scanUrlscan")}</button>
+    <button id="bSave">${t("popup.savePage")}</button>
+    <button id="bIntel">${t("popup.saveAnalysis")}</button>
+    <button id="bExpHtml" class="primary">${t("popup.htmlReport")}</button>
     <button id="bExpMd">.md</button>
     <button id="bExpJson">.json</button>
-    ${I.crt?.subdomains?.length ? `<button id="bSubs">Guardar subdominios</button>` : ""}
+    ${I.crt?.subdomains?.length ? `<button id="bSubs">${t("popup.saveSubs")}</button>` : ""}
   </div>
-  <h2>Pivotar</h2><div class="btns">
+  <h2>${t("popup.pivot")}</h2><div class="btns">
     <a href="https://www.virustotal.com/gui/domain/${enc(s.host)}" target="_blank"><button>VT</button></a>
     ${s.ip ? `<a href="https://ipinfo.io/${enc(s.ip)}" target="_blank"><button>ipinfo</button></a>
     <a href="https://www.abuseipdb.com/check/${enc(s.ip)}" target="_blank"><button>AbuseIPDB</button></a>
@@ -210,38 +231,38 @@ function render(s, st) {
     <a href="https://urlscan.io/search/#page.domain:${enc(s.host)}" target="_blank"><button>urlscan</button></a>
     <a href="https://crt.sh/?q=${enc(s.reg)}" target="_blank"><button>crt.sh</button></a>
     <a href="https://web.archive.org/web/*/${enc(s.host)}" target="_blank"><button>Wayback</button></a>
-    <a href="https://zone-h.org/archive/domain=${enc(s.reg)}" target="_blank" title="Archivo de defacements (Zone-H)"><button>Zone-H</button></a>
-    <a href="https://www.ransomware.live/search?q=${enc(s.reg)}" target="_blank" title="Víctimas de ransomware"><button>ransomware.live</button></a>
+    <a href="https://zone-h.org/archive/domain=${enc(s.reg)}" target="_blank" title="${t("popup.zoneHTitle")}"><button>Zone-H</button></a>
+    <a href="https://www.ransomware.live/search?q=${enc(s.reg)}" target="_blank" title="${t("popup.ransomwareTitle")}"><button>ransomware.live</button></a>
   </div>
-  <h2>Google Dorks · ${esc(s.reg)}</h2><div class="btns">${dorkButtons(s.reg)}
-    <button id="bAllDorks" title="Abrir todos en pestañas">Abrir todos</button>
-    <button id="bCopyDorks">Copiar queries</button>
+  <h2>${t("popup.googleDorks", { reg: esc(s.reg) })}</h2><div class="btns">${dorkButtons(s.reg)}
+    <button id="bAllDorks" title="${t("popup.openAllTitle")}">${t("popup.openAll")}</button>
+    <button id="bCopyDorks">${t("popup.copyQueries")}</button>
   </div>
-  <p class="muted" style="font-size:11px">${s.analyzedAt ? "Analizado " + new Date(s.analyzedAt).toLocaleTimeString() : ""}</p>
+  <p class="muted" style="font-size:11px">${s.analyzedAt ? t("popup.analyzedAt", { time: new Date(s.analyzedAt).toLocaleTimeString(locale()) }) : ""}</p>
   <div id="msg" class="muted"></div>`;
 
   $("main").innerHTML = html;
   $("bAllDorks").onclick = () => { for (const [, q] of dorkList(s.reg)) chrome.tabs.create({ url: dorkUrl(q), active: false }); };
-  $("bCopyDorks").onclick = async () => { await navigator.clipboard.writeText(dorkList(s.reg).map(([n, q]) => `# ${n}\n${q}`).join("\n\n")); $("msg").textContent = "Dorks copiados."; };
+  $("bCopyDorks").onclick = async () => { await navigator.clipboard.writeText(dorkList(s.reg).map(([n, q]) => `# ${n}\n${q}`).join("\n\n")); $("msg").textContent = t("popup.dorksCopied"); };
   if ($("bCves")) $("bCves").onclick = async () => {
-    $("bCves").disabled = true; $("bCves").textContent = "Buscando CVEs…";
+    $("bCves").disabled = true; $("bCves").textContent = t("popup.searchingCves");
     const r = await send({ type: "getCves" });
-    if (r.error) { $("msg").textContent = r.error; $("bCves").disabled = false; $("bCves").textContent = "Buscar CVEs de estas tecnologías"; return; }
+    if (r.error) { $("msg").textContent = r.error; $("bCves").disabled = false; $("bCves").textContent = t("popup.searchCves"); return; }
     s.intel.cve = r.results; render(s, st);
   };
   $("bAnalyze").onclick = async () => { $("bAnalyze").disabled = true; send({ type: "analyze" }); setTimeout(load, 400); };
   $("bCrt").onclick = async () => { crtOpen = true; render({ ...s, intel: { ...I, crt: null } }, st); const r = await send({ type: "crtsh" }); s.intel.crt = r.crt || r; render(s, st); };
   $("bScan").onclick = async () => {
     const r = await send({ type: "urlscanSubmit", url: s.url });
-    $("msg").innerHTML = r.error ? esc(r.error) : `Enviado. Resultado en ~30 s: <a href="${esc(r.result)}" target="_blank">abrir</a>`;
+    $("msg").innerHTML = r.error ? esc(r.error) : t("popup.urlscanSentOpen", { link: `<a href="${esc(r.result)}" target="_blank">${t("common.view")}</a>` });
   };
-  const exp = async (format) => { const r = await send({ type: "exportSite", format }); $("msg").textContent = r.error || `Descargado: ${r.name}`; };
+  const exp = async (format) => { const r = await send({ type: "exportSite", format }); $("msg").textContent = r.error || t("popup.downloaded", { name: r.name }); };
   $("bExpHtml").onclick = () => exp("html");
   $("bExpMd").onclick = () => exp("md");
   $("bExpJson").onclick = () => exp("json");
-  $("bIntel").onclick = async () => { const r = await send({ type: "vaultIntel" }); $("msg").textContent = r.error || `Análisis guardado (${r.count} en bóveda).`; };
-  if ($("bSubs")) $("bSubs").onclick = async () => { const r = await send({ type: "vaultSubs" }); $("msg").textContent = r.error || `Subdominios guardados (${r.count} en bóveda).`; };
-  $("bSave").onclick = async () => { const r = await send({ type: "vaultSavePage" }); $("msg").textContent = r.error || `Guardado (${r.count} en bóveda).`; };
+  $("bIntel").onclick = async () => { const r = await send({ type: "vaultIntel" }); $("msg").textContent = r.error || t("popup.analysisSaved", { count: r.count }); };
+  if ($("bSubs")) $("bSubs").onclick = async () => { const r = await send({ type: "vaultSubs" }); $("msg").textContent = r.error || t("popup.subsSaved", { count: r.count }); };
+  $("bSave").onclick = async () => { const r = await send({ type: "vaultSavePage" }); $("msg").textContent = r.error || t("popup.savedCount", { count: r.count }); };
 }
 
 load();

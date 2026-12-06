@@ -1,4 +1,4 @@
-// Mundo MAIN, document_start. Registra qué scripts leen o escriben document.cookie.
+// MAIN world, document_start. Tracks which scripts read or write document.cookie.
 (() => {
   const EVT = "__osp_ck_7f3a";
   const d = Object.getOwnPropertyDescriptor(Document.prototype, "cookie");

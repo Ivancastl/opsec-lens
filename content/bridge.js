@@ -1,5 +1,5 @@
-// Mundo aislado. Junta señales de la página y las manda al service worker.
-// No lee contenido de la página salvo formularios/título: nada se guarda en la bóveda sin que lo pidas.
+// Isolated world. Collects page signals and sends them to the service worker.
+// Does not read page content except forms/title: nothing is saved to the vault without your request.
 (() => {
   if (window.top !== window) return;
   const EVT = "__osp_ck_7f3a";
@@ -32,12 +32,12 @@
     }).length;
     const metaRefresh = document.querySelector('meta[http-equiv="refresh" i]')?.content || null;
 
-    // --- Patrones sospechosos: Telegram, C2, exfil, hosting anónimo ---
+    // --- Suspicious patterns: Telegram, C2, exfil, anonymous hosting ---
     const hrefs = [...document.querySelectorAll("a[href]")].map(a => a.href);
     const bodyText = (document.body?.innerText || "").slice(0, 200000);
     const hay = hrefs.join(" ") + " " + bodyText;
     const grab = (re) => [...new Set((hay.match(re) || []).map(x => x.trim()))].slice(0, 30);
-    // Código JS en la página: scripts en línea + manejadores de eventos (onclick/onerror…)
+    // JS code in the page: inline scripts + event handlers (onclick/onerror...)
     const scriptText = [...document.querySelectorAll("script:not([src])")].map(n => n.textContent || "").join("\n").slice(0, 300000);
     const handlers = [...document.querySelectorAll("[onclick],[onerror],[onload],[onmouseover]")].map(n => n.outerHTML).join("\n").slice(0, 50000);
     const code = scriptText + "\n" + handlers;
@@ -53,21 +53,21 @@
       anonFiles: grab(/\b(?:anonfiles\.com|gofile\.io|mega\.nz|mediafire\.com|transfer\.sh|file\.io|bashupload\.com)\/[^\s"'<>]+/gi),
       onion: grab(/\b[a-z2-7]{16,56}\.onion\b/gi),
       ipPort: grab(/\b(?:\d{1,3}\.){3}\d{1,3}:\d{2,5}\b/g),
-      base64Blob: grab(/\b[A-Za-z0-9+/]{120,}={0,2}\b/g).length ? ["(blob base64 largo en la página)"] : [],
-      powershell: /powershell|-enc\s|iex\s*\(|Invoke-Expression|FromBase64String|certutil\s+-urlcache|mshta\s/i.test(bodyText) ? ["(comandos tipo PowerShell/LOLbin)"] : [],
-      webshell: /(?:\bc99\b|\br57\b|\bb374k\b|wso\.php|\bshell\.php\b|(?:cmd|command|exec)=[^&\s]{0,40}|eval\(\s*\$_(?:GET|POST|REQUEST))/i.test(hay) ? ["(nombres/parámetros típicos de webshell)"] : [],
-      walletDrainer: /seed phrase|frase semilla|connect wallet|walletconnect|private key|clave privada/i.test(bodyText) && /\b(?:bc1|0x[a-f0-9]{40})/i.test(bodyText) ? ["(posible drenador de wallet)"] : [],
-      // Robo de cookies: un script lee document.cookie y lo manda en una petición cercana
-      cookieTheft: /(?:new\s+Image\s*\(|\.src\s*=|sendBeacon|fetch\s*\(|XMLHttpRequest|\.open\s*\()[^;\n]{0,100}document\.cookie|document\.cookie[^;\n]{0,100}(?:new\s+Image\s*\(|\.src\s*=|sendBeacon|fetch\s*\(|\.open\s*\()/is.test(code) ? ["(un script envía document.cookie a una petición)"] : [],
-      // JS ofuscado: eval(atob(...)), fromCharCode en cadena, \x hex, atob de blob largo
-      jsObfuscation: /\beval\s*\(\s*(?:atob|unescape|decodeURIComponent|String\.fromCharCode|function)|\bFunction\s*\(\s*(?:atob|["']return)|document\.write\s*\(\s*unescape|String\.fromCharCode\(\s*(?:0?x?[0-9a-fA-F]+\s*,\s*){15,}|(?:\\x[0-9a-fA-F]{2}){20,}|atob\s*\(\s*["'][A-Za-z0-9+/]{80,}/i.test(code) ? ["(JavaScript ofuscado: eval/atob/fromCharCode)"] : [],
-      // XSS reflejado: marcadores de inyección en la propia URL (query/fragmento)
+      base64Blob: grab(/\b[A-Za-z0-9+/]{120,}={0,2}\b/g).length ? ["(long base64 blob on the page)"] : [],
+      powershell: /powershell|-enc\s|iex\s*\(|Invoke-Expression|FromBase64String|certutil\s+-urlcache|mshta\s/i.test(bodyText) ? ["(PowerShell/LOLbin-style commands)"] : [],
+      webshell: /(?:\bc99\b|\br57\b|\bb374k\b|wso\.php|\bshell\.php\b|(?:cmd|command|exec)=[^&\s]{0,40}|eval\(\s*\$_(?:GET|POST|REQUEST))/i.test(hay) ? ["(typical webshell names/parameters)"] : [],
+      walletDrainer: /seed phrase|frase semilla|connect wallet|walletconnect|private key|clave privada/i.test(bodyText) && /\b(?:bc1|0x[a-f0-9]{40})/i.test(bodyText) ? ["(possible wallet drainer)"] : [],
+      // Cookie theft: a script reads document.cookie and sends it in a nearby request
+      cookieTheft: /(?:new\s+Image\s*\(|\.src\s*=|sendBeacon|fetch\s*\(|XMLHttpRequest|\.open\s*\()[^;\n]{0,100}document\.cookie|document\.cookie[^;\n]{0,100}(?:new\s+Image\s*\(|\.src\s*=|sendBeacon|fetch\s*\(|\.open\s*\()/is.test(code) ? ["(a script sends document.cookie in a request)"] : [],
+      // Obfuscated JS: eval(atob(...)), fromCharCode chains, \x hex, long atob blobs
+      jsObfuscation: /\beval\s*\(\s*(?:atob|unescape|decodeURIComponent|String\.fromCharCode|function)|\bFunction\s*\(\s*(?:atob|["']return)|document\.write\s*\(\s*unescape|String\.fromCharCode\(\s*(?:0?x?[0-9a-fA-F]+\s*,\s*){15,}|(?:\\x[0-9a-fA-F]{2}){20,}|atob\s*\(\s*["'][A-Za-z0-9+/]{80,}/i.test(code) ? ["(obfuscated JavaScript: eval/atob/fromCharCode)"] : [],
+      // Reflected XSS: injection markers in the URL itself (query/fragment)
       xssReflect: /<script|%3cscript|onerror\s*=|onload\s*=|javascript:|<img[^>]+onerror|<svg[^>]+onload|<iframe/i.test(urlParams) ? [urlParams.trim().slice(0, 120)] : [],
       crypto: grab(/\b(?:bc1[a-z0-9]{20,}|0x[a-fA-F0-9]{40}|4[0-9AB][1-9A-HJ-NP-Za-km-z]{90,})\b/g)
     };
     const patternHits = Object.fromEntries(Object.entries(patterns).filter(([, v]) => v.length));
 
-    // --- Tecnologías (estilo Wappalyzer, basado en el DOM) ---
+    // --- Technologies (Wappalyzer-style, DOM-based) ---
     const tech = [];
     const addTech = (name, version, vendor, product) => {
       if (!tech.some(t => t.name === name)) tech.push({ name, version: version || null, vendor, product });
@@ -124,16 +124,16 @@
     }).catch(() => {});
   };
 
-  // Modo investigación: el service worker decide si guarda (solo si está activado)
+  // Research mode: service worker decides whether to save (only if enabled)
   let selTimer = null;
-  // Solo eventos reales del usuario (isTrusted): un script del sitio no puede "seleccionar" por ti
-  // y meter texto a la bóveda. El texto se toma en el instante del evento, no después.
+  // Only real user events (isTrusted): a site script cannot "select" for you
+  // and put text in the vault. Text is taken at the moment of the event, not after.
   const onSel = (e) => {
     if (!e.isTrusted) return;
     const t = String(getSelection() || "").trim();
     clearTimeout(selTimer);
     if (!t) return;
-    // Recuerda siempre la última selección real (para «guarda esto» aunque cambies de foco)
+    // Always remember the last real selection (for "save this" even if focus changes)
     chrome.runtime.sendMessage({ type: "selText", text: t.slice(0, 20000) }).catch(() => {});
     if (t.length < 15) return;
     selTimer = setTimeout(() => {

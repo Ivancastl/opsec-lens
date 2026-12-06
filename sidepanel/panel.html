@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <link rel="stylesheet" href="../ui.css">
@@ -24,19 +24,19 @@
 </head>
 <body>
 <div class="row">
-  <h1 class="grow">Bóveda <span id="count" class="muted"></span></h1>
-  <span id="memPill" class="pill muted" title="RAM: se borra al cerrar Chrome">RAM</span>
+  <h1 class="grow"><span data-i18n="panel.vault">Vault</span> <span id="count" class="muted"></span></h1>
+  <span id="memPill" class="pill muted" data-i18n-title="panel.memPillTitle" title="RAM: erased when Chrome closes" data-i18n="panel.ram">RAM</span>
 </div>
 <div class="row card" style="margin-top:6px;padding:6px 10px">
   <label class="grow" style="display:flex;gap:6px;align-items:center;cursor:pointer">
-    <input type="checkbox" id="research"> <b>Modo investigación</b> <span class="muted" style="font-size:11px">(todo lo que selecciones se guarda solo)</span>
+    <input type="checkbox" id="research"> <b data-i18n="panel.researchLabel">Research mode</b> <span class="muted" style="font-size:11px" data-i18n="panel.researchHint">(everything you select is saved automatically)</span>
   </label>
 </div>
 <div class="tabs">
-  <button data-t="items" class="on">Elementos</button>
-  <button data-t="mem">Memoria</button>
-  <button data-t="hist">Historial</button>
-  <button data-t="iocs">IOCs</button>
+  <button data-t="items" class="on" data-i18n="panel.tab.items">Items</button>
+  <button data-t="mem" data-i18n="panel.tab.mem">Memory</button>
+  <button data-t="hist" data-i18n="panel.tab.hist">History</button>
+  <button data-t="iocs" data-i18n="panel.tab.iocs">IOCs</button>
 </div>
 
 <div id="items" class="pane"></div>
@@ -45,19 +45,19 @@
 <div id="iocs" class="pane" hidden></div>
 
 <footer>
-  <textarea id="input" placeholder="Escribe una nota y Enter para guardarla.&#10;Comandos: «guarda esto» (selección) · «guarda esto en engram» · «guarda la página» · «guarda captura» · «guarda el análisis» (VT, IP, alertas) · «guarda los subdominios» · «guarda: texto».&#10;Comandos directos a Engram: «engram: <texto>» guarda · «memoria: <término>» busca."></textarea>
+  <textarea id="input" data-i18n-placeholder="panel.inputPlaceholder" placeholder="Type a note and press Enter to save it.&#10;Commands: «save this» (selection) · «save this to memory» · «save the page» · «save screenshot» · «save the analysis» (VT, IP, alerts) · «save the subdomains» · «save: text»."></textarea>
   <div class="row" style="margin-top:6px">
     <div class="btns grow">
-      <button id="bSel" title="Alt+Shift+S">+ Selección</button>
-      <button id="bPage">+ Página</button>
-      <button id="bShot" title="Alt+Shift+X">+ Captura</button>
+      <button id="bSel" data-i18n-title="panel.selTitle" title="Alt+Shift+S" data-i18n="panel.addSelection">+ Selection</button>
+      <button id="bPage" data-i18n="panel.addPage">+ Page</button>
+      <button id="bShot" data-i18n-title="panel.shotTitle" title="Alt+Shift+X" data-i18n="panel.addShot">+ Screenshot</button>
     </div>
-    <button id="bSend" class="primary">Guardar</button>
+    <button id="bSend" class="primary" data-i18n="panel.save">Save</button>
   </div>
   <div class="btns" style="margin-top:6px">
-    <button id="bMd">Exportar todo .md</button>
-    <button id="bJson">Exportar todo .json</button>
-    <button id="bClear">Vaciar</button>
+    <button id="bMd" data-i18n="panel.exportMd">Export all .md</button>
+    <button id="bJson" data-i18n="panel.exportJson">Export all .json</button>
+    <button id="bClear" data-i18n="panel.clear">Empty</button>
   </div>
   <div id="status" class="warn" style="margin-top:4px"></div>
 </footer>

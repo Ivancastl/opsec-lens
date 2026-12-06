@@ -1,5 +1,5 @@
-// Mundo MAIN, document_start. Aplica el preset de forma coherente.
-// Requiere que antes se hayan cargado lib/presets.js y content/sel/<id>.js.
+// MAIN world, document_start. Applies the preset coherently.
+// Requires lib/presets.js and content/sel/<id>.js to be loaded first.
 (() => {
   const sel = globalThis.__OSP_SEL;
   const P = globalThis.OSP_PRESETS && globalThis.OSP_PRESETS[sel];
@@ -97,7 +97,7 @@
   glPatch(globalThis.WebGLRenderingContext?.prototype);
   glPatch(globalThis.WebGL2RenderingContext?.prototype);
 
-  // --- Canvas: ruido mínimo (cambia el hash, no la imagen visible) ---
+  // --- Canvas: minimal noise (changes the hash, not the visible image) ---
   const seed = (Math.random() * 0xffffffff) >>> 0;
   const noise = (data) => {
     let x = seed;
@@ -133,7 +133,7 @@
     try { return origToBlob.apply(noisyCopy(this), a); } catch (_) { return orig.apply(this, a); }
   });
 
-  // --- Audio: ruido mínimo ---
+  // --- Audio: minimal noise ---
   const touched = new WeakSet();
   if (globalThis.AudioBuffer) {
     method(AudioBuffer.prototype, "getChannelData", function (orig, a) {

@@ -1,23 +1,32 @@
-import { esc, extractIOCs, defang, getSettings, AI_PROVIDERS } from "../lib/util.js";
+import { esc, extractIOCs, defang, getSettings } from "../lib/util.js";
+import { initI18n, t, getLanguage } from "../lib/i18n.js";
 
 const $ = (id) => document.getElementById(id);
 let tab = "items";
 let busy = false;
 
-// Área de almacenamiento: local = persistente en disco (sobrevive cerrar Chrome); session = RAM (se borra)
+const locale = () => (getLanguage() === "ru" ? "ru-RU" : "en-US");
+const typeLabel = (type) => { const v = t("type." + type); return v === "type." + type ? type : v; };
+const levelLabel = (level) => { const v = t("level." + level); return v === "level." + level ? level : v; };
+const patternLabel = (k) => { const v = t("pattern." + k); return v === "pattern." + k ? k : v; };
+const findingText = (f) => (f && f.i18nKey ? t(f.i18nKey, f.i18nParams) : (f?.msg || ""));
+
+// Storage area: local = persistent on disk (survives closing Chrome); session = RAM (erased on close)
 const memArea = async () => (await getSettings()).persistVault ? chrome.storage.local : chrome.storage.session;
 const getVault = async () => ((await (await memArea()).get("vault")).vault) || [];
 const setVault = async (v) => (await memArea()).set({ vault: v });
 const getChat = async () => ((await (await memArea()).get("chat")).chat) || [];
 const setChat = async (c) => (await memArea()).set({ chat: c });
-const status = (t) => { $("status").textContent = t || ""; };
+const status = (msg) => { $("status").textContent = msg || ""; };
 
-// ---------- pestañas ----------
+await initI18n({ onChange: () => { render(); syncHeader(); } });
+
+// ---------- tabs ----------
 document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
   tab = b.dataset.t;
   document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
   for (const p of ["items", "mem", "hist", "iocs"]) $(p).hidden = p !== tab;
-  $("bSend").textContent = "Guardar";
+  $("bSend").textContent = t("panel.save");
   render();
 });
 
@@ -33,7 +42,7 @@ async function render() {
   if (tab === "iocs") renderIOCs(v);
 }
 
-// ---------- pestaña Historial: cada sitio visitado con hora, proveedor, scan, riesgo ----------
+// ---------- History tab: each visited site with time, provider, scan, risk ----------
 let histFilter = "";
 async function renderHist() {
   const { history = [] } = await chrome.runtime.sendMessage({ type: "getHistory" });
@@ -42,62 +51,62 @@ async function renderHist() {
   const lvl = { high: "high", medium: "medium", low: "low", skipped: "muted", pending: "muted" };
   $("hist").innerHTML = `
     <div class="searchbox">
-      <input id="hq" placeholder="Filtrar por host, proveedor, país, IP…" value="${esc(histFilter)}" autocomplete="off">
-      <button id="hExp">⬇ CSV</button>
-      <button id="hClr" title="Vaciar historial">✕</button>
+      <input id="hq" placeholder="${esc(t("panel.filterHistoryPlaceholder"))}" value="${esc(histFilter)}" autocomplete="off">
+      <button id="hExp">${t("panel.csv")}</button>
+      <button id="hClr" title="${esc(t("panel.clearHistoryTitle"))}">✕</button>
     </div>
-    <div class="muted" style="font-size:11px;margin-bottom:6px">${rows.length} de ${history.length} visita(s) · se guarda solo</div>
+    <div class="muted" style="font-size:11px;margin-bottom:6px">${t("panel.historyCount", { rows: rows.length, total: history.length })}</div>
     ${rows.length ? rows.map(h => `
       <div class="card" style="margin-bottom:6px">
         <div class="row">
           <span class="grow mono" style="font-size:12px;font-weight:600">${esc(h.host)}</span>
           <span class="pill ${lvl[h.level] || "muted"}">${h.level === "skipped" ? "—" : h.score}</span>
         </div>
-        <div class="muted" style="font-size:11px">${new Date(h.ts).toLocaleString()} · ${h.proto.toUpperCase()}</div>
+        <div class="muted" style="font-size:11px">${new Date(h.ts).toLocaleString(locale())} · ${h.proto.toUpperCase()}</div>
         <div class="kv" style="font-size:11px;margin-top:3px">
           <div>IP</div><div class="mono">${esc(h.ip || "—")}</div>
-          <div>Proveedor</div><div>${esc(h.provider || "—")}${h.country ? " · " + esc(h.country) : ""}</div>
-          ${h.domainAgeDays != null ? `<div>Dominio</div><div>${h.domainAgeDays} días</div>` : ""}
-          ${h.vtDomain ? `<div>VT dominio</div><div>${esc(h.vtDomain)}</div>` : ""}
-          ${h.vtIP ? `<div>VT IP</div><div>${esc(h.vtIP)}</div>` : ""}
+          <div>${t("panel.hist.provider")}</div><div>${esc(h.provider || "—")}${h.country ? " · " + esc(h.country) : ""}</div>
+          ${h.domainAgeDays != null ? `<div>${t("panel.hist.domain")}</div><div>${t("panel.hist.days", { n: h.domainAgeDays })}</div>` : ""}
+          ${h.vtDomain ? `<div>${t("panel.hist.vtDomain")}</div><div>${esc(h.vtDomain)}</div>` : ""}
+          ${h.vtIP ? `<div>${t("panel.hist.vtIP")}</div><div>${esc(h.vtIP)}</div>` : ""}
           ${h.abuse != null ? `<div>AbuseIPDB</div><div>${h.abuse}%</div>` : ""}
-          ${h.urlscanTotal != null ? `<div>urlscan</div><div>${h.urlscanTotal} escaneo(s)${h.urlscanResult ? ` · <a href="${esc(h.urlscanResult)}" target="_blank">ver</a>` : ""}</div>` : ""}
-          ${h.shodanPorts?.length ? `<div>Shodan</div><div>puertos ${esc(h.shodanPorts.join(", "))}${h.shodanVulns?.length ? ` · <span class="high">${h.shodanVulns.length} CVE</span>` : ""}</div>` : ""}
-          ${h.fofaTotal != null ? `<div>FOFA</div><div>${h.fofaTotal} host(s)</div>` : ""}
-          ${h.patterns ? `<div>Patrones</div><div class="high">${esc(Object.keys(h.patterns).join(", "))}</div>` : ""}
-          ${h.exfil ? `<div>Exfiltración</div><div class="high">${h.exfil}</div>` : ""}
+          ${h.urlscanTotal != null ? `<div>${t("panel.hist.urlscan")}</div><div>${t("panel.hist.scanCount", { n: h.urlscanTotal })}${h.urlscanResult ? ` · <a href="${esc(h.urlscanResult)}" target="_blank">${t("common.view")}</a>` : ""}</div>` : ""}
+          ${h.shodanPorts?.length ? `<div>${t("panel.hist.shodan")}</div><div>${t("panel.hist.ports", { list: esc(h.shodanPorts.join(", ")) })}${h.shodanVulns?.length ? ` · <span class="high">${t("panel.hist.cveCount", { n: h.shodanVulns.length })}</span>` : ""}</div>` : ""}
+          ${h.fofaTotal != null ? `<div>${t("panel.hist.fofa")}</div><div>${t("panel.hist.hostCount", { n: h.fofaTotal })}</div>` : ""}
+          ${h.patterns ? `<div>${t("panel.hist.patterns")}</div><div class="high">${esc(Object.keys(h.patterns).map(patternLabel).join(", "))}</div>` : ""}
+          ${h.exfil ? `<div>${t("panel.hist.exfil")}</div><div class="high">${esc(h.exfil)}</div>` : ""}
         </div>
-        ${h.alerts?.length ? `<details><summary>${h.alerts.length} alerta(s)</summary><div style="font-size:11px">${h.alerts.map(esc).join("<br>")}</div></details>` : ""}
-      </div>`).join("") : `<p class="muted">Sin visitas registradas todavía. Navega y se irán guardando.</p>`}`;
+        ${h.alerts?.length ? `<details><summary>${t("panel.hist.alertCount", { n: h.alerts.length })}</summary><div style="font-size:11px">${h.alerts.map(esc).join("<br>")}</div></details>` : ""}
+      </div>`).join("") : `<p class="muted">${t("panel.noVisits")}</p>`}`;
   $("hq").oninput = (e) => { histFilter = e.target.value; const p = e.target.selectionStart; renderHist().then(() => { const n = $("hq"); if (n) { n.focus(); try { n.setSelectionRange(p, p); } catch (_) {} } }); };
   $("hExp").onclick = () => exportHistCSV(history);
-  $("hClr").onclick = async () => { if (confirm("¿Vaciar el historial de sitios?")) { await chrome.runtime.sendMessage({ type: "clearHistory" }); renderHist(); } };
+  $("hClr").onclick = async () => { if (confirm(t("panel.clearHistoryConfirm"))) { await chrome.runtime.sendMessage({ type: "clearHistory" }); renderHist(); } };
 }
 
 function exportHistCSV(history) {
   const cols = ["ts", "host", "url", "proto", "ip", "provider", "country", "domainAgeDays", "vtDomain", "vtIP", "abuse", "urlhaus", "urlscanTotal", "urlscanResult", "shodanPorts", "shodanVulns", "fofaTotal", "patterns", "score", "level", "thirdParties", "cookies", "exfil"];
   const esc2 = (v) => { if (v && typeof v === "object") v = Array.isArray(v) ? v.join(" ") : Object.keys(v).join(" "); v = v == null ? "" : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-  const head = "fecha," + cols.slice(1).join(",");
+  const head = t("panel.csvDate") + "," + cols.slice(1).join(",");
   const lines = history.map(h => [new Date(h.ts).toISOString(), ...cols.slice(1).map(c => esc2(h[c]))].join(","));
-  download(`historial-${stamp()}.csv`, [head, ...lines].join("\n"), "text/csv");
+  download(`opsec-lens-history-${stamp()}.csv`, [head, ...lines].join("\n"), "text/csv");
 }
 
-// ---------- pestaña Memoria: dos campos simples (preguntar / guardar) ----------
+// ---------- Memory tab: two simple fields (ask / save) ----------
 let memResultsHTML = "";
 async function renderMem(v) {
   $("mem").innerHTML = `
-    <h2>Buscar en tus notas</h2>
+    <h2>${t("panel.searchNotes")}</h2>
     <div class="searchbox">
-      <input id="mAsk" placeholder="Ej: actor X · qué leaks tiene · país / industria" autocomplete="off">
-      <button id="mAskBtn">Buscar</button>
+      <input id="mAsk" placeholder="${esc(t("panel.memPlaceholder"))}" autocomplete="off">
+      <button id="mAskBtn">${t("common.search")}</button>
     </div>
-    <div class="muted" style="font-size:11px;margin-bottom:8px">Busca en lo que tienes guardado (bóveda).</div>
+    <div class="muted" style="font-size:11px;margin-bottom:8px">${t("panel.memHint")}</div>
     <div id="mResults">${memResultsHTML}</div>
 
-    <h2 style="margin-top:16px">Guardar una nota</h2>
-    <input id="mTitle" placeholder="Título corto (ej: Actor X — leaks de banca MX)" autocomplete="off" style="width:100%;margin-bottom:6px">
-    <textarea id="mBody" placeholder="Qué quieres guardar: actor, leaks que maneja, tipo de data, filtraciones, industria, país…" style="width:100%;min-height:90px"></textarea>
-    <div class="row" style="margin-top:6px"><button id="mSaveBtn" class="primary">Guardar</button><span id="mMsg" class="muted"></span></div>`;
+    <h2 style="margin-top:16px">${t("panel.saveNote")}</h2>
+    <input id="mTitle" placeholder="${esc(t("panel.noteTitlePlaceholder"))}" autocomplete="off" style="width:100%;margin-bottom:6px">
+    <textarea id="mBody" placeholder="${esc(t("panel.noteBodyPlaceholder"))}" style="width:100%;min-height:90px"></textarea>
+    <div class="row" style="margin-top:6px"><button id="mSaveBtn" class="primary">${t("common.save")}</button><span id="mMsg" class="muted"></span></div>`;
 
   $("mAsk").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); memAsk(); } };
   $("mAskBtn").onclick = memAsk;
@@ -109,25 +118,25 @@ async function memAsk() {
   const q = $("mAsk").value.trim();
   if (!q) return;
   const box = $("mResults");
-  const results = (await getVault()).filter(it => matchItem(it, q)).map(it => ({ title: it.title || it.type, date: it.ts, text: it.text || "" }));
-  if (!results.length) { box.innerHTML = `<p class="muted">Sin coincidencias para «${esc(q)}».</p>`; memResultsHTML = box.innerHTML; return; }
-  memResultsHTML = `<div class="muted" style="font-size:11px;margin-bottom:4px">${results.length} resultado(s)</div>` +
+  const results = (await getVault()).filter(it => matchItem(it, q)).map(it => ({ title: it.title || typeLabel(it.type), date: it.ts, text: it.text || "" }));
+  if (!results.length) { box.innerHTML = `<p class="muted">${t("panel.noMatches", { q: esc(q) })}</p>`; memResultsHTML = box.innerHTML; return; }
+  memResultsHTML = `<div class="muted" style="font-size:11px;margin-bottom:4px">${t("panel.resultCount", { n: results.length })}</div>` +
     results.map(r => `<div class="card" style="margin-bottom:6px">
-      <div style="font-weight:600;font-size:12px">${hi(r.title || "(sin título)", q)}</div>
-      <div class="muted" style="font-size:11px">${r.date ? esc(new Date(r.date).toLocaleString()) : ""}</div>
+      <div style="font-weight:600;font-size:12px">${hi(r.title || t("panel.untitled"), q)}</div>
+      <div class="muted" style="font-size:11px">${r.date ? esc(new Date(r.date).toLocaleString(locale())) : ""}</div>
       <div class="txt">${hi(r.text || "", q)}</div></div>`).join("");
   box.innerHTML = memResultsHTML;
 }
 
 async function memSave() {
   const body = $("mBody").value.trim();
-  if (!body) return status("Escribe algo para guardar.");
+  if (!body) return status(t("panel.writeSomething"));
   const title = ($("mTitle").value.trim()) || body.slice(0, 60);
   const mmsg = $("mMsg");
-  mmsg.textContent = "Guardando…";
+  mmsg.textContent = t("panel.saving");
   await chrome.runtime.sendMessage({ type: "vaultNote", text: (title !== body ? title + "\n" : "") + body });
   $("mTitle").value = ""; $("mBody").value = "";
-  mmsg.textContent = "✅ Guardado.";
+  mmsg.textContent = t("panel.savedCheck");
   setTimeout(() => { mmsg.textContent = ""; }, 2500);
 }
 
@@ -136,7 +145,7 @@ let vaultFilter = "";
 function matchItem(it, q) {
   if (!q) return true;
   const hay = [it.type, it.title, it.text, it.url, it.note, it.ctx?.host, it.ctx?.ip, it.ctx?.org].filter(Boolean).join(" ").toLowerCase();
-  // todas las palabras deben aparecer (búsqueda AND)
+  // all words must appear (AND search)
   return q.toLowerCase().split(/\s+/).every(w => hay.includes(w));
 }
 function hi(s, q) {
@@ -149,31 +158,31 @@ function hi(s, q) {
 
 function renderItems(v) {
   const q = vaultFilter.trim();
-  const box = `<div class="searchbox"><input id="vq" placeholder="Buscar en la bóveda…" value="${esc(vaultFilter)}" autocomplete="off"></div>`;
+  const box = `<div class="searchbox"><input id="vq" placeholder="${esc(t("panel.searchVaultPlaceholder"))}" value="${esc(vaultFilter)}" autocomplete="off"></div>`;
   if (!v.length) {
-    $("items").innerHTML = box + `<p class="muted">Vacía. Selecciona texto y usa clic derecho → «Guardar selección en la bóveda», Alt+Shift+S, o escribe abajo.</p>
-      <p class="warn">Todo vive en RAM: se borra al cerrar Chrome.</p>`;
+    $("items").innerHTML = box + `<p class="muted">${t("panel.emptyVault")}</p>
+      <p class="warn">${t("panel.ramWarning")}</p>`;
     wireSearch();
     return;
   }
   const filtered = [...v].reverse().filter(it => matchItem(it, q));
   $("items").innerHTML = box +
-    (q ? `<div class="muted" style="font-size:11px;margin:2px 0 6px">${filtered.length} de ${v.length} · <a href="#" id="vqClear">limpiar</a></div>` : "") +
+    (q ? `<div class="muted" style="font-size:11px;margin:2px 0 6px">${t("panel.filteredCount", { n: filtered.length, total: v.length })} · <a href="#" id="vqClear">${t("common.clear")}</a></div>` : "") +
     (filtered.length ? filtered.map(it => `
     <div class="card item" data-id="${it.id}">
       <div class="meta">
-        <span class="pill">${esc(it.type)}</span>
-        <span class="grow">${new Date(it.ts).toLocaleTimeString()} · ${esc(it.ctx?.host || hostOf(it.url))}${it.ctx?.ip ? " · " + esc(it.ctx.ip) : ""}</span>
-        ${it.by ? `<span class="muted" title="Guardado por la IA">IA</span>` : ""}
-        <button class="x" data-act="copy" title="Copiar">⧉</button>
-        <button class="x" data-act="del" title="Borrar">✕</button>
+        <span class="pill">${esc(typeLabel(it.type))}</span>
+        <span class="grow">${new Date(it.ts).toLocaleTimeString(locale())} · ${esc(it.ctx?.host || hostOf(it.url))}${it.ctx?.ip ? " · " + esc(it.ctx.ip) : ""}</span>
+        ${it.by ? `<span class="muted" title="${esc(t("panel.savedByAi"))}">${t("panel.aiShort")}</span>` : ""}
+        <button class="x" data-act="copy" title="${esc(t("panel.copyTitle"))}">⧉</button>
+        <button class="x" data-act="del" title="${esc(t("panel.deleteTitle"))}">✕</button>
       </div>
       ${it.title ? `<div style="font-weight:600;font-size:12px;margin-top:2px">${hi(it.title, q)}</div>` : ""}
       ${it.url ? `<div class="mono muted" style="font-size:11px">${hi(it.url, q)}</div>` : ""}
       ${it.text ? `<div class="txt">${hi(it.text, q)}</div>` : ""}
-      ${it.image ? `<img src="${it.image}" alt="captura">` : ""}
-      <input class="note" data-act="note" placeholder="Nota / etiqueta…" value="${esc(it.note || "")}">
-    </div>`).join("") : `<p class="muted">Sin coincidencias en la bóveda para «${esc(q)}».</p>`);
+      ${it.image ? `<img src="${it.image}" alt="${esc(t("type.screenshot"))}">` : ""}
+      <input class="note" data-act="note" placeholder="${esc(t("panel.notePlaceholder"))}" value="${esc(it.note || "")}">
+    </div>`).join("") : `<p class="muted">${t("panel.noVaultMatches", { q: esc(q) })}</p>`);
   wireSearch();
 }
 
@@ -209,14 +218,14 @@ $("items").addEventListener("click", async (e) => {
   const v = await getVault();
   const it = v.find(x => x.id === id);
   if (act === "del") await setVault(v.filter(x => x.id !== id));
-  if (act === "copy") { await navigator.clipboard.writeText([it.title, it.url, it.text, it.note].filter(Boolean).join("\n")); status("Copiado."); }
+  if (act === "copy") { await navigator.clipboard.writeText([it.title, it.url, it.text, it.note].filter(Boolean).join("\n")); status(t("panel.copied")); }
 });
 $("items").addEventListener("change", async (e) => {
   if (e.target.dataset.act !== "note") return;
   const id = e.target.closest(".item").dataset.id;
   const v = await getVault();
   const it = v.find(x => x.id === id);
-  if (it) { it.note = e.target.value; await setVault(v); status("Nota guardada."); }
+  if (it) { it.note = e.target.value; await setVault(v); status(t("panel.noteSaved")); }
 });
 
 function allText(v) {
@@ -226,56 +235,59 @@ function allText(v) {
 function renderIOCs(v) {
   const io = extractIOCs(allText(v));
   const keys = Object.keys(io);
-  if (!keys.length) { $("iocs").innerHTML = `<p class="muted">No hay IOCs en la bóveda.</p>`; return; }
-  const names = { url: "URLs", onion: "Onion", email: "Correos", telegram: "Telegram", sha256: "SHA-256", sha1: "SHA-1", md5: "MD5",
-    cve: "CVE", btc: "Bitcoin", xmr: "Monero", ipv4: "IPv4", domain: "Dominios" };
-  $("iocs").innerHTML = `<p class="warn">Extracción local con regex (no usa IA). Valores desactivados para copiar seguro.</p>
-    <button id="bCopyIoc">Copiar todos (defanged)</button>` +
+  if (!keys.length) { $("iocs").innerHTML = `<p class="muted">${t("panel.noIocs")}</p>`; return; }
+  const names = {
+    url: t("ioc.url"), onion: t("ioc.onion"), email: t("ioc.email"), telegram: t("ioc.telegram"),
+    sha256: t("ioc.sha256"), sha1: t("ioc.sha1"), md5: t("ioc.md5"), cve: t("ioc.cve"),
+    btc: t("ioc.btc"), xmr: t("ioc.xmr"), ipv4: t("ioc.ipv4"), domain: t("ioc.domain")
+  };
+  $("iocs").innerHTML = `<p class="warn">${t("panel.iocHint")}</p>
+    <button id="bCopyIoc">${t("panel.copyAllDefanged")}</button>` +
     keys.map(k => `<h2>${names[k]} (${io[k].length})</h2><div class="mono">${io[k].map(x => esc(k === "sha256" || k === "sha1" || k === "md5" || k === "cve" || k === "btc" || k === "xmr" ? x : defang(x))).join("<br>")}</div>`).join("");
   $("bCopyIoc").onclick = async () => {
     const txt = keys.map(k => `# ${names[k]}\n` + io[k].map(x => /^(sha|md5|cve|btc|xmr)/.test(k) ? x : defang(x)).join("\n")).join("\n\n");
-    await navigator.clipboard.writeText(txt); status("IOCs copiados.");
+    await navigator.clipboard.writeText(txt); status(t("panel.iocsCopied"));
   };
 }
 
-// ---------- entrada: notas, comandos «guarda …», preguntas ----------
+// ---------- input: notes, "save …" commands, questions ----------
 async function submit() {
-  const t = $("input").value.trim();
-  if (!t) return;
+  const text = $("input").value.trim();
+  if (!text) return;
 
-  // «memoria: término» → buscar en tus notas
-  const eFind = t.match(/^(memoria|busca|buscar)\s*:?\s*(.+)$/is);
+  // "memory: term" → search your notes
+  const eFind = text.match(/^(memory|search|find|memoria|busca|buscar|память|поиск|найди|искать)\s*:?\s*(.+)$/is);
   if (eFind) {
     $("input").value = "";
     await openMemSearch(eFind[2].trim());
     return;
   }
 
-  let m = t.match(/^(gu[aá]rda\w*|ll[eé]vate|save)\b[\s:,]*(.*)$/is);
+  let m = text.match(/^(save|store|guarda\S*|ll[eé]vate|сохрани\S*|запиши\S*)\b[\s:,]*(.*)$/is);
   let r;
   if (m) {
     const rest = m[2].trim().toLowerCase();
-    if (!rest || /^(esto|eso|la selecci[oó]n|lo seleccionado)\.?$/.test(rest)) r = await chrome.runtime.sendMessage({ type: "vaultSaveSelection" });
-    else if (/^(los |las )?subdominios/.test(rest)) r = await chrome.runtime.sendMessage({ type: "vaultSubs" });
-    else if (/^(el |este |la )?(an[aá]lisis|intel|reputaci[oó]n|reporte del sitio|virus ?total)/.test(rest)) r = await chrome.runtime.sendMessage({ type: "vaultIntel" });
-    else if (/^(la |esta )?p[aá]gina\.?$/.test(rest)) r = await chrome.runtime.sendMessage({ type: "vaultSavePage" });
-    else if (/^(una |la )?captura|pantalla/.test(rest)) r = await chrome.runtime.sendMessage({ type: "vaultShot" });
+    if (!rest || /^(this|that|the selection|selection|selected|it|это|этот|эту|выделение|выделенное|selecci[oó]n|esto|eso|lo seleccionado)\.?$/.test(rest)) r = await chrome.runtime.sendMessage({ type: "vaultSaveSelection" });
+    else if (/^(the |these |those )?(subdomains?|поддомен\S*|subdominios)/.test(rest)) r = await chrome.runtime.sendMessage({ type: "vaultSubs" });
+    else if (/^(the |this |an |el |este |la )?(analysis|intel|reputation|site report|virustotal|анализ|репутаци\S*|отч[её]т\S*|вирустотал\S*|an[aá]lisis|reputaci[oó]n|reporte del sitio|virus ?total)/.test(rest)) r = await chrome.runtime.sendMessage({ type: "vaultIntel" });
+    else if (/^(the |this |la |esta )?(page|страниц\S*|p[aá]gina)\.?$/.test(rest)) r = await chrome.runtime.sendMessage({ type: "vaultSavePage" });
+    else if (/^(a |the |una |la )?(screenshot|capture|screen|скриншот\S*|снимок|экран\S*|captura|pantalla)/.test(rest)) r = await chrome.runtime.sendMessage({ type: "vaultShot" });
     else r = await chrome.runtime.sendMessage({ type: "vaultNote", text: m[2].trim() });
   } else {
-    r = await chrome.runtime.sendMessage({ type: "vaultNote", text: t });
+    r = await chrome.runtime.sendMessage({ type: "vaultNote", text });
   }
   if (r?.error) status(r.error);
-  else { $("input").value = ""; status(`Guardado en la bóveda (${r.count}).`); }
+  else { $("input").value = ""; status(t("panel.savedVault", { count: r.count })); }
 }
 $("bSend").onclick = submit;
 $("input").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); } });
 
-const act = async (type) => { const r = await chrome.runtime.sendMessage({ type }); status(r?.error || "Guardado."); };
+const act = async (type) => { const r = await chrome.runtime.sendMessage({ type }); status(r?.error || t("panel.saved")); };
 $("bSel").onclick = () => act("vaultSaveSelection");
 $("bPage").onclick = () => act("vaultSavePage");
 $("bShot").onclick = () => act("vaultShot");
 
-// ---------- exportar / vaciar ----------
+// ---------- export / clear ----------
 function download(name, text, type) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([text], { type }));
@@ -290,61 +302,61 @@ async function getAnalyses() {
 }
 $("bJson").onclick = async () => {
   const v = await getVault();
-  download(`opsec-lens-${stamp()}.json`, JSON.stringify({ exportado: new Date().toISOString(),
-    herramienta: "OPSEC Lens " + chrome.runtime.getManifest().version, boveda: v, chat: await getChat(), analisis_sitios: await getAnalyses() }, null, 2), "application/json");
+  download(`opsec-lens-${stamp()}.json`, JSON.stringify({ exported: new Date().toISOString(),
+    tool: "OPSEC Lens " + chrome.runtime.getManifest().version, vault: v, chat: await getChat(), analyses: await getAnalyses() }, null, 2), "application/json");
 };
 $("bMd").onclick = async () => {
   const v = await getVault();
   const io = extractIOCs(allText(v));
-  let md = `# Bóveda OSINT — ${new Date().toLocaleString()}\n\n`;
+  let md = t("panel.mdTitle", { date: new Date().toLocaleString(locale()) }) + "\n\n";
   for (const it of v) {
-    md += `## ${it.type} · ${new Date(it.ts).toLocaleString()}\n\n- Fuente: ${it.title || ""} — \`${defang(it.url || "")}\`\n`;
-    if (it.ctx) md += `- Host/IP: \`${defang(it.ctx.host || "")}\` · ${it.ctx.ip || "?"} · ${it.ctx.org || ""} ${it.ctx.country || ""}\n`;
-    if (it.note) md += `- Nota: ${it.note}\n`;
+    md += `## ${typeLabel(it.type)} · ${new Date(it.ts).toLocaleString(locale())}\n\n- ${t("panel.mdSource")}: ${it.title || ""} — \`${defang(it.url || "")}\`\n`;
+    if (it.ctx) md += `- ${t("panel.mdHostIp")}: \`${defang(it.ctx.host || "")}\` · ${it.ctx.ip || "?"} · ${it.ctx.org || ""} ${it.ctx.country || ""}\n`;
+    if (it.note) md += `- ${t("panel.mdNote")}: ${it.note}\n`;
     if (it.text) md += `\n\`\`\`\n${it.text}\n\`\`\`\n`;
-    if (it.image) md += `\n_(captura incluida en el export JSON)_\n`;
+    if (it.image) md += `\n${t("panel.mdShotIncluded")}\n`;
     md += "\n";
   }
   if (Object.keys(io).length) {
-    md += `## IOCs\n\n`;
+    md += `## ${t("panel.mdIocs")}\n\n`;
     for (const [k, vals] of Object.entries(io)) md += `### ${k}\n\n` + vals.map(x => `- \`${/^(sha|md5|cve|btc|xmr)/.test(k) ? x : defang(x)}\``).join("\n") + "\n\n";
   }
   const an = await getAnalyses();
   if (an.length) {
-    md += `## Sitios analizados en la sesión (${an.length})\n\n`;
+    md += `## ${t("panel.mdSites", { n: an.length })}\n\n`;
     for (const s of an) {
       const I = s.intel || {};
-      md += `### ${s.host} — riesgo ${s.score}/100 (${s.level})\n\n- IP: ${s.ip || "?"} · ${I.ipinfo?.org || ""} ${I.ipinfo?.country || ""}\n`;
-      if (I.vtDomain && !I.vtDomain.error) md += `- VT dominio: ${I.vtDomain.malicious ?? "-"} malicioso / ${I.vtDomain.suspicious ?? "-"} sospechoso\n`;
-      if (I.vtIP && !I.vtIP.error) md += `- VT IP: ${I.vtIP.malicious ?? "-"} malicioso / ${I.vtIP.suspicious ?? "-"} sospechoso\n`;
-      if (I.abuse && !I.abuse.error) md += `- AbuseIPDB: ${I.abuse.score}% (${I.abuse.reports} reportes)\n`;
-      if (I.urlscan && !I.urlscan.error) md += `- urlscan: ${I.urlscan.total} escaneos\n`;
-      for (const f of s.findings || []) md += `- [${f.sev}] ${f.msg}\n`;
-      if (I.crt?.subdomains?.length) md += `- Subdominios (crt.sh): ${I.crt.subdomains.length}\n`;
+      md += `### ${s.host} — ${t("panel.mdRisk", { score: s.score, level: levelLabel(s.level) })}\n\n- IP: ${s.ip || "?"} · ${I.ipinfo?.org || ""} ${I.ipinfo?.country || ""}\n`;
+      if (I.vtDomain && !I.vtDomain.error) md += `- ${t("panel.mdVtDomain")}: ${I.vtDomain.malicious ?? "-"} / ${I.vtDomain.suspicious ?? "-"}\n`;
+      if (I.vtIP && !I.vtIP.error) md += `- ${t("panel.mdVtIP")}: ${I.vtIP.malicious ?? "-"} / ${I.vtIP.suspicious ?? "-"}\n`;
+      if (I.abuse && !I.abuse.error) md += `- ${t("panel.mdAbuse")}: ${I.abuse.score}% (${I.abuse.reports} ${t("common.reports")})\n`;
+      if (I.urlscan && !I.urlscan.error) md += `- ${t("panel.mdUrlscan")}: ${I.urlscan.total} ${t("common.scans")}\n`;
+      for (const f of s.findings || []) md += `- [${levelLabel(f.sev)}] ${findingText(f)}\n`;
+      if (I.crt?.subdomains?.length) md += `- ${t("panel.mdSubs")}: ${I.crt.subdomains.length}\n`;
       md += "\n";
     }
   }
   const chat = await getChat();
-  if (chat.length) md += `## Análisis IA\n\n` + chat.map(m => m.role === "user" ? `**▸ ${m.content}**` : m.content).join("\n\n") + "\n";
+  if (chat.length) md += `## ${t("panel.mdAi")}\n\n` + chat.map(m => m.role === "user" ? `**▸ ${m.content}**` : m.content).join("\n\n") + "\n";
   download(`opsec-lens-${stamp()}.md`, md, "text/markdown");
 };
 $("bClear").onclick = async () => {
-  if (!confirm("¿Vaciar la bóveda y el chat? No se puede deshacer.")) return;
+  if (!confirm(t("panel.clearVaultConfirm"))) return;
   await setVault([]); await setChat([]);
-  status("Bóveda vacía.");
+  status(t("panel.vaultEmpty"));
 };
 
-// ---------- modo investigación y estado de la bóveda ----------
+// ---------- Research mode and vault status ----------
 async function syncHeader() {
   const st = await getSettings();
   $("research").checked = !!st.research;
   const disk = !!st.persistVault;
-  $("memPill").textContent = disk ? "En disco" : "RAM";
-  $("memPill").title = disk ? "La bóveda se guarda en disco (sobrevive cerrar Chrome)" : "La bóveda vive en RAM (se borra al cerrar Chrome). El historial sí se guarda en disco.";
+  $("memPill").textContent = disk ? t("panel.onDisk") : t("panel.ram");
+  $("memPill").title = disk ? t("panel.memPillDiskTitle") : t("panel.memPillRamTitle");
 }
 $("research").onchange = async (e) => {
   await chrome.runtime.sendMessage({ type: "setResearch", on: e.target.checked });
-  status(e.target.checked ? "Modo investigación activo: cada selección se guarda." : "Modo investigación apagado.");
+  status(e.target.checked ? t("panel.researchOn") : t("panel.researchOff"));
 };
 chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.settings) syncHeader(); });
 syncHeader();
