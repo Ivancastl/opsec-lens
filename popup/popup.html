@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <link rel="stylesheet" href="../ui.css">
@@ -13,21 +13,21 @@
 <header>
   <img src="../icons/48.png" alt="">
   <h1 class="grow">OPSEC Lens</h1>
-  <label class="switch" title="Encender / apagar la extensión"><input type="checkbox" id="power"><span class="slider"></span></label>
-  <button id="openVault" title="Alt+Shift+V">Bóveda</button>
-  <button id="openOpts" title="Opciones">⚙</button>
+  <label class="switch" data-i18n-title="popup.powerTitle" title="Turn the extension on / off"><input type="checkbox" id="power"><span class="slider"></span></label>
+  <button id="openVault" data-i18n-title="popup.vault" title="Vault" data-i18n="popup.vault">Vault</button>
+  <button id="openOpts" data-i18n-title="popup.optionsTitle" title="Options">⚙</button>
 </header>
-<div id="pausedNote" hidden class="engbanner" style="background:#eee;color:#555;border-color:#ccc">⏸ Extensión pausada: no analiza, no cambia la huella. Enciéndela con el interruptor.</div>
+<div id="pausedNote" hidden class="engbanner" style="background:#eee;color:#555;border-color:#ccc" data-i18n="popup.pausedNote">⏸ Extension paused: it does not analyze or change the fingerprint. Turn it on with the switch.</div>
 
 <div class="card">
   <div class="row">
-    <label for="preset" class="muted">Huella</label>
+    <label for="preset" class="muted" data-i18n="popup.fingerprint">Fingerprint</label>
     <select id="preset" class="grow"></select>
-    <button id="reroll" title="Otra huella aleatoria" hidden>🎲</button>
+    <button id="reroll" data-i18n-title="popup.rerollTitle" title="Another random fingerprint" hidden>🎲</button>
   </div>
   <div id="presetNote" class="muted" style="font-size:11px;margin-top:4px"></div>
-  <label class="row" style="margin-top:6px;cursor:pointer"><input type="checkbox" id="auto"> <b>Analizar sitios automáticamente</b> <span class="muted" style="font-size:11px">(apágalo para analizar solo al pedirlo)</span></label>
-  <label class="row" style="margin-top:4px;cursor:pointer"><input type="checkbox" id="research"> <b>Modo investigación</b> <span class="muted" style="font-size:11px">guarda cada selección</span></label>
+  <label class="row" style="margin-top:6px;cursor:pointer"><input type="checkbox" id="auto"> <b data-i18n="popup.autoLabel">Analyze sites automatically</b> <span class="muted" style="font-size:11px" data-i18n="popup.autoHint">(turn it off to analyze only on demand)</span></label>
+  <label class="row" style="margin-top:4px;cursor:pointer"><input type="checkbox" id="research"> <b data-i18n="popup.researchLabel">Research mode</b> <span class="muted" style="font-size:11px" data-i18n="popup.researchHint">saves every selection</span></label>
 </div>
 
 <div id="main"></div>

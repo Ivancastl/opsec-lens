@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "OPSEC Lens",
   "version": "1.9.0",
-  "description": "OSINT/OPSEC: huella coherente, intel del sitio (IP, ASN, VT, urlscan, AbuseIPDB, URLhaus, RDAP, crt.sh), Shodan, FOFA, Google dorks; alertas de phishing y patrones (Telegram/C2); bóveda, historial y export. Todo local.",
+  "description": "OSINT/OPSEC: coherent fingerprint, site intel (IP, ASN, VT, urlscan, AbuseIPDB, URLhaus, RDAP, crt.sh), Shodan, FOFA, Google dorks; phishing and pattern alerts (Telegram/C2); vault, history and export. All local.",
   "minimum_chrome_version": "116",
   "permissions": [
     "storage", "tabs", "activeTab", "scripting", "webRequest", "declarativeNetRequest",
@@ -30,8 +30,8 @@
     }
   ],
   "commands": {
-    "save-selection": { "suggested_key": { "default": "Alt+Shift+S" }, "description": "Guardar selección en la bóveda" },
-    "save-shot": { "suggested_key": { "default": "Alt+Shift+X" }, "description": "Captura de pantalla a la bóveda" },
-    "open-vault": { "suggested_key": { "default": "Alt+Shift+V" }, "description": "Abrir bóveda (panel lateral)" }
+    "save-selection": { "suggested_key": { "default": "Alt+Shift+S" }, "description": "Save selection to the vault" },
+    "save-shot": { "suggested_key": { "default": "Alt+Shift+X" }, "description": "Screenshot to the vault" },
+    "open-vault": { "suggested_key": { "default": "Alt+Shift+V" }, "description": "Open vault (side panel)" }
   }
 }

@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="es">
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<title>OPSEC Lens · Opciones</title>
+<title data-i18n="options.title">OPSEC Lens · Options</title>
 <link rel="stylesheet" href="../ui.css">
 <style>
   body { max-width: 760px; margin: 0 auto; padding: 24px 16px 60px; }
@@ -15,62 +15,77 @@
 </style>
 </head>
 <body>
-<h1>OPSEC Lens · Opciones</h1>
-<p class="hint">Las API keys se guardan en chrome.storage.local de este perfil (en disco, sin cifrar). Usa un perfil de Chrome dedicado para investigaciones.</p>
+<h1 data-i18n="options.title">OPSEC Lens · Options</h1>
+<p class="hint" data-i18n="options.intro">API keys are stored in chrome.storage.local of this profile (on disk, unencrypted). Use a dedicated Chrome profile for investigations.</p>
 
 <section class="card">
-  <h2>Protección</h2>
+  <h2 data-i18n="options.general">General</h2>
   <div class="f">
-    <div>Preset de huella</div><select id="preset"></select>
-    <div>Rotación</div><label class="chk"><input type="checkbox" id="rotate"> Cambiar la huella sola cada
-      <input type="number" id="rotateMinutes" min="1" max="1440" style="width:70px"> minutos</label>
-    <div></div><label class="chk" style="font-size:12px"><input type="checkbox" id="rotateNotify"> Avisarme cada vez que rote</label>
-    <div></div><div class="hint">Rota entre los presets coherentes (Firefox, Safari, Chrome, iPhone, Android). Para que el cambio aplique del todo en la pestaña abierta, recárgala.</div>
-    <div>WebRTC</div><label class="chk"><input type="checkbox" id="webrtc"> Bloquear fuga de IP (UDP fuera de proxy)</label>
-    <div>Red local</div><label class="chk"><input type="checkbox" id="blockLocal"> Bloquear que los sitios web accedan a localhost / red local (escaneo de puertos)</label>
-    <div>Monitor de cookies</div><label class="chk"><input type="checkbox" id="cookieMonitor"> Registrar scripts que leen document.cookie <span class="hint">(un sitio avanzado podría detectar el hook)</span></label>
-    <div>Historial</div><label class="chk"><input type="checkbox" id="historyLog"> Guardar historial de sitios visitados (hora, proveedor, scan, riesgo) <span class="hint">en disco</span></label>
-    <div>CVEs auto</div><label class="chk"><input type="checkbox" id="autoCve"> Buscar CVEs de las tecnologías detectadas automáticamente</label>
-    <div>Bóveda</div><label class="chk"><input type="checkbox" id="persistVault"> Guardar la bóveda en disco (persistente) <span class="hint">sin marcar = en RAM, se borra al cerrar Chrome (OPSEC)</span></label>
-    <div></div><div class="hint">Persistente: tus notas y hallazgos sobreviven al cerrar el navegador. Quedan en el perfil de Chrome, en disco. Para OPSEC estricta, déjalo en RAM y exporta lo que quieras conservar.</div>
-  </div>
-</section>
-
-<section class="card">
-  <h2>Análisis automático</h2>
-  <div class="f">
-    <div>Al navegar</div><label class="chk"><input type="checkbox" id="auto"> Consultar APIs en cada sitio que abras</label>
-    <div>Notificar desde</div><div class="row"><input type="number" id="notifyThreshold" min="10" max="100" style="width:80px"> <span class="hint">puntos de riesgo (0–100)</span></div>
-    <div>Lista de confianza</div><textarea id="allowlist" rows="5" class="mono"></textarea>
-  </div>
-  <p class="hint">Dominios en la lista de confianza no se consultan en APIs (un dominio por línea; incluye subdominios). Recuerda: cada consulta le dice al proveedor qué dominio estás viendo.</p>
-</section>
-
-<section class="card">
-  <h2>Fuentes de inteligencia</h2>
-  <div class="f" id="sources"></div>
-  <div class="f" style="margin-top:8px">
-    <label class="chk"><input type="checkbox" id="src_fofa"> FOFA</label>
+    <div data-i18n="options.language">Language</div>
     <div>
-      <input type="text" id="key_fofaEmail" placeholder="correo de FOFA" autocomplete="off" style="margin-bottom:4px">
-      <input type="password" id="key_fofaKey" placeholder="API key de FOFA" autocomplete="off">
-      <div class="hint">Buscador tipo Shodan (puertos, servicios, títulos). Requiere correo + key de fofa.info</div>
+      <select id="language" style="max-width:220px">
+        <option value="en">English</option>
+        <option value="ru">Русский</option>
+        <option value="es">Español</option>
+      </select>
+      <div class="hint" data-i18n="options.languageHint">Interface language. Changes apply immediately to open views.</div>
     </div>
   </div>
 </section>
 
 <section class="card">
-  <h2>Modo investigación</h2>
+  <h2 data-i18n="options.protection">Protection</h2>
   <div class="f">
-    <div>Selecciones</div><label class="chk"><input type="checkbox" id="research"> Guardar automáticamente cada texto que selecciones (mín. 15 caracteres)</label>
-    <div>Capturas</div><label class="chk"><input type="checkbox" id="researchShots"> Tomar captura de pantalla junto con cada selección (máx. 1 cada 5 s)</label>
-    <div>Capturas a disco</div><label class="chk"><input type="checkbox" id="shotsToDisk"> Guardar capturas en Descargas/opsec-lens/capturas</label>
+    <div data-i18n="options.preset">Fingerprint preset</div><select id="preset"></select>
+    <div data-i18n="options.rotation">Rotation</div><label class="chk"><input type="checkbox" id="rotate"> <span data-i18n="options.rotatePrefix">Change the fingerprint automatically every</span>
+      <input type="number" id="rotateMinutes" min="1" max="1440" style="width:70px"> <span data-i18n="options.rotateSuffix">minutes</span></label>
+    <div></div><label class="chk" style="font-size:12px"><input type="checkbox" id="rotateNotify"> <span data-i18n="options.rotateNotify">Notify me every time it rotates</span></label>
+    <div></div><div class="hint" data-i18n="options.rotationHint">Rotates among coherent presets (Firefox, Safari, Chrome, iPhone, Android). To fully apply the change in an open tab, reload it.</div>
+    <div data-i18n="options.webrtc">WebRTC</div><label class="chk"><input type="checkbox" id="webrtc"> <span data-i18n="options.webrtcLabel">Block IP leak (UDP outside the proxy)</span></label>
+    <div data-i18n="options.localNetwork">Local network</div><label class="chk"><input type="checkbox" id="blockLocal"> <span data-i18n="options.blockLocalLabel">Block websites from accessing localhost / the local network (port scanning)</span></label>
+    <div data-i18n="options.cookieMonitor">Cookie monitor</div><label class="chk"><input type="checkbox" id="cookieMonitor"> <span data-i18n="options.cookieMonitorLabel">Log scripts that read document.cookie</span> <span class="hint" data-i18n="options.cookieMonitorHint">(an advanced site could detect the hook)</span></label>
+    <div data-i18n="options.history">History</div><label class="chk"><input type="checkbox" id="historyLog"> <span data-i18n="options.historyLabel">Save history of visited sites (time, provider, scan, risk)</span> <span class="hint" data-i18n="options.historyHint">on disk</span></label>
+    <div data-i18n="options.autoCve">Auto CVEs</div><label class="chk"><input type="checkbox" id="autoCve"> <span data-i18n="options.autoCveLabel">Look up CVEs for detected technologies automatically</span></label>
+    <div data-i18n="options.vault">Vault</div><label class="chk"><input type="checkbox" id="persistVault"> <span data-i18n="options.persistVaultLabel">Store the vault on disk (persistent)</span> <span class="hint" data-i18n="options.persistVaultHint">unchecked = in RAM, erased when Chrome closes (OPSEC)</span></label>
+    <div></div><div class="hint" data-i18n="options.persistVaultNote">Persistent: your notes and findings survive closing the browser. They stay in the Chrome profile, on disk. For strict OPSEC, leave it in RAM and export what you want to keep.</div>
+  </div>
+</section>
+
+<section class="card">
+  <h2 data-i18n="options.analysis">Automatic analysis</h2>
+  <div class="f">
+    <div data-i18n="options.onNavigate">On navigation</div><label class="chk"><input type="checkbox" id="auto"> <span data-i18n="options.autoLabel">Query APIs on every site you open</span></label>
+    <div data-i18n="options.notifyFrom">Notify from</div><div class="row"><input type="number" id="notifyThreshold" min="10" max="100" style="width:80px"> <span class="hint" data-i18n="options.riskPoints">risk points (0–100)</span></div>
+    <div data-i18n="options.allowlist">Allowlist</div><textarea id="allowlist" rows="5" class="mono"></textarea>
+  </div>
+  <p class="hint" data-i18n="options.allowlistHint">Domains on the allowlist are not queried against APIs (one domain per line; includes subdomains). Remember: each query tells the provider which domain you are viewing.</p>
+</section>
+
+<section class="card">
+  <h2 data-i18n="options.sources">Intelligence sources</h2>
+  <div class="f" id="sources"></div>
+  <div class="f" style="margin-top:8px">
+    <label class="chk"><input type="checkbox" id="src_fofa"> FOFA</label>
+    <div>
+      <input type="text" id="key_fofaEmail" data-i18n-placeholder="options.fofaEmailPlaceholder" placeholder="FOFA email" autocomplete="off" style="margin-bottom:4px">
+      <input type="password" id="key_fofaKey" data-i18n-placeholder="options.fofaKeyPlaceholder" placeholder="FOFA API key" autocomplete="off">
+      <div class="hint" data-i18n="options.fofaHint">Shodan-like search engine (ports, services, titles). Requires email + key from fofa.info</div>
+    </div>
+  </div>
+</section>
+
+<section class="card">
+  <h2 data-i18n="options.researchMode">Research mode</h2>
+  <div class="f">
+    <div data-i18n="options.selections">Selections</div><label class="chk"><input type="checkbox" id="research"> <span data-i18n="options.researchLabel">Automatically save every text you select (min. 15 characters)</span></label>
+    <div data-i18n="options.shots">Screenshots</div><label class="chk"><input type="checkbox" id="researchShots"> <span data-i18n="options.researchShotsLabel">Take a screenshot together with each selection (max. 1 every 5 s)</span></label>
+    <div data-i18n="options.shotsToDisk">Screenshots to disk</div><label class="chk"><input type="checkbox" id="shotsToDisk"> <span data-i18n="options.shotsToDiskLabel">Save screenshots to Downloads/opsec-lens/screenshots</span></label>
   </div>
 </section>
 
 
 
-<div class="row"><button id="save" class="primary">Guardar</button><span id="msg" class="muted"></span></div>
+<div class="row"><button id="save" class="primary" data-i18n="options.saveBtn">Save</button><span id="msg" class="muted"></span></div>
 <script type="module" src="options.js"></script>
 </body>
 </html>

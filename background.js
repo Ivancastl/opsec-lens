@@ -1,12 +1,22 @@
 import "./lib/presets.js";
 import { regDomain, isLocalHost, isPrivateIP, brandMismatch, FREE_HOSTING, getSettings, saveSettings } from "./lib/util.js";
 import * as intel from "./lib/intel.js";
+import { initI18n, t, getLanguage } from "./lib/i18n.js";
 
 const PRESETS = globalThis.OSP_PRESETS;
+const presetName = (k) => { const p = PRESETS[k]; return p?.labelKey ? t(p.labelKey) : (p?.label || k); };
+const levelLabel = (lvl) => { const v = t("level." + lvl); return v === "level." + lvl ? lvl : v; };
+const patternLabel = (k) => { const v = t("pattern." + k); return v === "pattern." + k ? k : v; };
+const findingText = (f) => (f && f.i18nKey ? t(f.i18nKey, f.i18nParams) : (f?.msg || ""));
+const locale = () => (getLanguage() === "ru" ? "ru-RU" : "en-US");
+
+initI18n({ onChange: () => { try { buildMenus(); } catch (_) {} } })
+  .then(() => { try { buildMenus(); } catch (_) {} });
+
 const CDN = /cloudflare|akamai|fastly|amazon|cloudfront|google|microsoft|azure|incapsula|imperva|sucuri|stackpath|bunny|cdn77|edgecast|limelight|vercel|netlify/i;
 const ANALYTICS_CK = /^(_ga|_gid|_gat|_gcl|_fbp|_fbc|_hj|_clck|_clsk|_uet|ajs_|amplitude|mp_|__utm|_pk_|_tt_|_scid)/i;
 
-// ================= Estado por pestaña (RAM: memoria + storage.session) =================
+// ================= Per-tab state (RAM: memory + storage.session) =================
 const tabs = new Map();       // tabId -> state
 const ckVals = new Map();     // tabId -> [{name, value}]  (solo memoria, nunca a disco)
 const saveTimers = new Map();
@@ -16,7 +26,7 @@ function newState(url, ip) {
   const u = new URL(url);
   return { url, host: u.hostname, reg: regDomain(u.hostname), proto: u.protocol, ip: ip || null,
     ipSource: ip ? "chrome" : null, third: [], cookieReads: {}, exfil: [], signals: null,
-    intel: {}, findings: [], score: 0, level: "pending", analyzing: false, analyzedAt: null, skipped: null };
+    intel: {}, findings: [], score: 0, level: "pending", analyzing: false, analyzedAt: null, skipped: null, skippedKey: null, skippedParams: null };
 }
 
 async function getTab(id) {
@@ -34,8 +44,8 @@ function persist(id) {
   }, 400));
 }
 
-// ================= Preset / huella / WebRTC =================
-// Presets coherentes aptos para rotación (excluye off, googlebot y los solo-header)
+// ================= Preset / fingerprint / WebRTC =================
+// Coherent presets suitable for rotation (excludes off, googlebot and header-only)
 const ROTATION_POOL = Object.keys(PRESETS).filter(k => PRESETS[k].ua && !PRESETS[k].headerOnly);
 
 async function setupRotation(s) {
@@ -51,21 +61,21 @@ async function rotatePreset() {
   if (!s.rotate) return;
   if (s.preset === "random") {
     await applyProtections(); // re-randomiza el preset activo
-    if (s.rotateNotify) notify("Huella rotada", "Nueva huella aleatoria: " + (PRESETS[ACTIVE_PRESET]?.label || ACTIVE_PRESET) + ". Recarga la pestaña.");
+    if (s.rotateNotify) notify(t("bg.rotateTitle"), t("bg.rotateRandom", { name: presetName(ACTIVE_PRESET) }));
     return;
   }
   const pool = ROTATION_POOL.filter(k => k !== s.preset);
   const next = pool[Math.floor(Math.random() * pool.length)] || s.preset;
   await saveSettings({ preset: next });
   await applyProtections();
-  if (s.rotateNotify) notify("Huella rotada", "Ahora: " + (PRESETS[next]?.label || next) + ". Recarga la pestaña para aplicarla del todo.");
+  if (s.rotateNotify) notify(t("bg.rotateTitle"), t("bg.rotateNow", { name: presetName(next) }));
 }
 
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === "osp-rotate") rotatePreset(); });
 
-let PAUSED = false; // interruptor maestro en memoria (rápido para los listeners)
+let PAUSED = false; // in-memory master switch (fast for listeners)
 
-// El service worker se duerme y despierta; al despertar hay que recordar pausa/auto.
+// The service worker sleeps and wakes; on wake it must remember pause/auto.
 let AUTO = true;
 getSettings().then(s => { PAUSED = !!s.paused; AUTO = s.auto !== false; }).catch(() => {});
 chrome.storage.onChanged.addListener((ch, area) => {
@@ -80,7 +90,7 @@ async function teardownAll() {
   try { await chrome.alarms.clear("osp-rotate"); } catch (_) {}
   chrome.action.setBadgeText({ text: "off" }).catch(() => {});
   chrome.action.setBadgeBackgroundColor({ color: "#999" }).catch(() => {});
-  chrome.action.setTitle({ title: "OPSEC Lens (pausada)" }).catch(() => {});
+  chrome.action.setTitle({ title: t("bg.pausedTitle") }).catch(() => {});
 }
 
 let ACTIVE_PRESET = "off"; // preset concreto en uso (resuelve "random")
@@ -88,7 +98,7 @@ let ACTIVE_PRESET = "off"; // preset concreto en uso (resuelve "random")
 async function applyProtections() {
   const s = await getSettings();
   PAUSED = !!s.paused;
-  if (PAUSED) { await teardownAll(); return; } // en pausa: nada de inspección ni spoofing
+  if (PAUSED) { await teardownAll(); return; } // paused: no inspection or spoofing
   chrome.action.setTitle({ title: "OPSEC Lens" }).catch(() => {});
   await setupRotation(s);
   // "random": elige un preset concreto al azar del pool coherente
@@ -116,7 +126,7 @@ async function applyProtections() {
     rules.push({
       id: 1, priority: 1,
       action: { type: "modifyHeaders", requestHeaders: reqHeaders,
-        // evita que el sitio pida más Client Hints
+        // prevents the site from requesting more Client Hints
         responseHeaders: [{ header: "accept-ch", operation: "remove" }, { header: "critical-ch", operation: "remove" }] },
       condition: { resourceTypes: ["main_frame","sub_frame","stylesheet","script","image","font","object",
         "xmlhttprequest","ping","csp_report","media","websocket","webtransport","webbundle","other"] }
@@ -124,8 +134,8 @@ async function applyProtections() {
   }
   await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: old.map(r => r.id), addRules: rules });
 
-  // Páginas web → localhost/red local: bloqueado. Evita escaneo de puertos locales para huella.
-  // Solo afecta a pestañas (tabId ≥ 0); las peticiones de la extensión (tabId -1) pasan.
+  // Web pages → localhost/local network: blocked. Prevents local port scanning for fingerprinting.
+  // Only affects tabs (tabId ≥ 0); extension requests (tabId -1) pass through.
   const oldS = await chrome.declarativeNetRequest.getSessionRules();
   const sRules = [];
   if (s.blockLocal) {
@@ -141,7 +151,7 @@ async function applyProtections() {
   }
   await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: oldS.map(r => r.id), addRules: sRules });
 
-  // Scripts en el mundo MAIN
+  // Scripts in the MAIN world
   const reg = await chrome.scripting.getRegisteredContentScripts();
   if (reg.length) await chrome.scripting.unregisterContentScripts({ ids: reg.map(r => r.id) });
   const toRegister = [];
@@ -155,7 +165,7 @@ async function applyProtections() {
   }
   if (toRegister.length) await chrome.scripting.registerContentScripts(toRegister);
 
-  // WebRTC: que no salga tu IP real por UDP fuera del proxy/VPN
+  // WebRTC: prevent your real IP from leaking over UDP outside the proxy/VPN
   try {
     await chrome.privacy.network.webRTCIPHandlingPolicy.set({
       value: s.webrtc ? "disable_non_proxied_udp" : "default"
@@ -163,9 +173,9 @@ async function applyProtections() {
   } catch (e) { console.warn("WebRTC policy", e); }
 }
 
-// ================= Bóveda en RAM =================
-// Cola: evita que dos guardados simultáneos (selección + captura) se pisen
-// Área de la bóveda: local = persistente en disco; session = RAM (se borra al cerrar)
+// ================= In-RAM vault =================
+// Queue: prevents two simultaneous saves (selection + screenshot) from clobbering each other
+// Vault area: local = persistent on disk; session = RAM (erased on close)
 async function memArea() { return (await getSettings()).persistVault ? chrome.storage.local : chrome.storage.session; }
 async function vGet() { return ((await (await memArea()).get("vault")).vault) || []; }
 async function vSet(v) { return (await memArea()).set({ vault: v }); }
@@ -173,18 +183,33 @@ async function vSet(v) { return (await memArea()).set({ vault: v }); }
 let vaultLock = Promise.resolve();
 function withVault(fn) { const p = vaultLock.then(fn, fn); vaultLock = p.catch(() => {}); return p; }
 
+// Map old Spanish vault types to new English ones
+const TYPE_MIGRATION = {
+  "texto": "text",
+  "página": "page",
+  "captura": "screenshot",
+  "análisis": "analysis",
+  "subdominios": "subdomains",
+  "nota": "note",
+  "enlace": "link",
+  "imagen": "image"
+};
+
 async function vaultAdd(item) {
+  // Migrate old Spanish type values
+  if (item.type && TYPE_MIGRATION[item.type]) item.type = TYPE_MIGRATION[item.type];
+
   item.id = crypto.randomUUID();
   item.ts = Date.now();
   const st = await getSettings();
-  // Capturas también a disco (Descargas/opsec-lens/capturas) si hay memoria persistente
+  // Screenshots also to disk (Downloads/opsec-lens/screenshots) if persistent memory is on
   if (item.image && st.shotsToDisk) {
     try {
-      const host = (item.ctx?.host || "pagina").replace(/[^a-z0-9.-]/gi, "_");
-      const file = `opsec-lens/capturas/${new Date(item.ts).toISOString().replace(/[:.]/g, "-")}_${host}.jpg`;
+      const host = (item.ctx?.host || "page").replace(/[^a-z0-9.-]/gi, "_");
+      const file = `opsec-lens/screenshots/${new Date(item.ts).toISOString().replace(/[:.]/g, "-")}_${host}.jpg`;
       await chrome.downloads.download({ url: item.image, filename: file, saveAs: false, conflictAction: "uniquify" });
       item.file = file;
-    } catch (e) { console.warn("captura a disco", e); }
+    } catch (e) { console.warn("screenshot to disk", e); }
   }
   const res = await withVault(async () => {
     const vault = await vGet();
@@ -193,8 +218,8 @@ async function vaultAdd(item) {
       await vSet(vault);
       return { ok: true, count: vault.length };
     } catch (e) {
-      notify("Bóveda llena", "La memoria de sesión (10 MB) está llena. Exporta y vacía la bóveda.");
-      return { error: "Bóveda llena" };
+      notify(t("bg.vaultFullTitle"), t("bg.vaultFullMsg"));
+      return { error: t("bg.vaultFull") };
     }
   });
   if (res.ok) {
@@ -205,20 +230,20 @@ async function vaultAdd(item) {
 
 
 
-// Modo investigación: cada selección se guarda sola
+// Research mode: each selection saves itself
 let lastSel = { text: "", t: 0 }, lastShot = 0;
 async function autoSelection(tab, text) {
   const st = await getSettings();
   if (!st.research) return;
   text = text.trim();
   if (text.length < 15) return;
-  // si solo amplías la selección anterior en pocos segundos, se reemplaza en lugar de duplicar
+  // if you only extend the previous selection within seconds, replace instead of duplicating
   if (text === lastSel.text) return;
   const now = Date.now();
   if (now - lastSel.t < 4000 && (text.includes(lastSel.text) || lastSel.text.includes(text))) {
     await withVault(async () => {
       const vault = await vGet();
-      const prev = [...vault].reverse().find(x => x.type === "texto" && x.text === lastSel.text);
+      const prev = [...vault].reverse().find(x => x.type === "text" && x.text === lastSel.text);
       if (prev) { prev.text = text; await vSet(vault); }
     });
     lastSel = { text, t: now };
@@ -238,7 +263,7 @@ async function ctxFor(tabId) {
     abuse: I.abuse && !I.abuse.error ? I.abuse.score : null };
 }
 
-const lastSelByTab = new Map(); // tabId -> última selección real del usuario
+const lastSelByTab = new Map(); // tabId -> last real user selection
 
 async function getSelectionText(tab, textHint) {
   let text = textHint;
@@ -249,73 +274,85 @@ async function getSelectionText(tab, textHint) {
     } catch (_) {}
   }
   text = (text || "").trim();
-  if (!text) text = (lastSelByTab.get(tab.id) || "").trim(); // respaldo: la última selección recordada
+  if (!text) text = (lastSelByTab.get(tab.id) || "").trim(); // fallback: the last remembered selection
   return text;
 }
 
 async function saveSelection(tab, textHint) {
   const text = await getSelectionText(tab, textHint);
-  if (!text) return { error: "No hay texto seleccionado" };
-  return vaultAdd({ type: "texto", text, url: tab.url, title: tab.title, tabId: tab.id, ctx: await ctxFor(tab.id) });
+  if (!text) return { error: t("bg.noSelection") };
+  return vaultAdd({ type: "text", text, url: tab.url, title: tab.title, tabId: tab.id, ctx: await ctxFor(tab.id) });
 }
 
 
 async function savePage(tab) {
-  return vaultAdd({ type: "página", text: "", url: tab.url, title: tab.title, tabId: tab.id, ctx: await ctxFor(tab.id) });
+  return vaultAdd({ type: "page", text: "", url: tab.url, title: tab.title, tabId: tab.id, ctx: await ctxFor(tab.id) });
 }
 async function saveShot(tab) {
   try {
     const img = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 60 });
-    return vaultAdd({ type: "captura", text: "", image: img, url: tab.url, title: tab.title, tabId: tab.id, ctx: await ctxFor(tab.id) });
-  } catch (e) { return { error: "No se pudo capturar: " + e.message }; }
+    return vaultAdd({ type: "screenshot", text: "", image: img, url: tab.url, title: tab.title, tabId: tab.id, ctx: await ctxFor(tab.id) });
+  } catch (e) { return { error: t("bg.captureFailed", { msg: e.message }) }; }
 }
 
 function intelText(s) {
   const I = s.intel, L = [];
-  const vt = (v) => !v ? "sin consulta" : v.error ? v.error : v.notFound ? "sin reporte" : `${v.malicious} malicioso, ${v.suspicious} sospechoso${v.engines?.length ? " (" + v.engines.join("; ") + ")" : ""}`;
-  L.push(`Riesgo: ${s.score}/100 (${s.level})`);
-  L.push(`Host: ${s.host} · dominio raíz: ${s.reg} · ${s.proto === "https:" ? "HTTPS" : "HTTP"}`);
-  L.push(`IP: ${s.ip || "?"}${s.ipSource && s.ipSource !== "chrome" ? " (" + s.ipSource + ")" : ""} · ${I.ipinfo?.org || "?"} · ${[I.ipinfo?.city, I.ipinfo?.country].filter(Boolean).join(", ")}`);
-  if (I.rdap?.created) L.push(`Dominio registrado: ${I.rdap.created.slice(0, 10)} (${I.rdap.ageDays} días) · ${I.rdap.registrar || ""}`);
-  L.push(`VirusTotal dominio: ${vt(I.vtDomain)}`);
-  L.push(`VirusTotal IP: ${vt(I.vtIP)}`);
-  if (I.abuse && !I.abuse.error) L.push(`AbuseIPDB: ${I.abuse.score}% · ${I.abuse.reports} reportes · ${I.abuse.usage || ""}`);
-  if (I.urlhaus && !I.urlhaus.error) L.push(`URLhaus: ${I.urlhaus.found ? I.urlhaus.total + " URL(s), " + I.urlhaus.online + " en línea" : "sin registros"}`);
-  if (I.ransomware?.found) L.push(`ransomware.live: VÍCTIMA — ${I.ransomware.hits.map(h => `${h.group || "?"} (${(h.date || "").slice(0, 10)})`).join("; ")}`);
+  const vt = (v) => !v ? t("report.noQuery") : v.error ? v.error : v.notFound ? t("report.noReport") : t("report.vtValue", {
+    m: v.malicious, s: v.suspicious, engines: v.engines?.length ? " (" + v.engines.join("; ") + ")" : ""
+  });
+  L.push(t("report.risk", { score: s.score, level: levelLabel(s.level) }));
+  L.push(t("report.host", { host: s.host, reg: s.reg, proto: s.proto === "https:" ? "HTTPS" : "HTTP" }));
+  L.push(t("report.ip", {
+    ip: s.ip || "?",
+    source: s.ipSource && s.ipSource !== "chrome" ? " (" + s.ipSource + ")" : "",
+    org: I.ipinfo?.org || "?",
+    location: [I.ipinfo?.city, I.ipinfo?.country].filter(Boolean).join(", ")
+  }));
+  if (I.rdap?.created) L.push(t("report.registered", { date: I.rdap.created.slice(0, 10), days: I.rdap.ageDays, registrar: I.rdap.registrar || "" }));
+  L.push(t("report.vtDomain", { value: vt(I.vtDomain) }));
+  L.push(t("report.vtIP", { value: vt(I.vtIP) }));
+  if (I.abuse && !I.abuse.error) L.push(t("report.abuse", { score: I.abuse.score, reports: I.abuse.reports, usage: I.abuse.usage || "" }));
+  if (I.urlhaus && !I.urlhaus.error) L.push(t("report.urlhaus", { value: I.urlhaus.found ? t("report.urlhausFound", { total: I.urlhaus.total, online: I.urlhaus.online }) : t("report.noRecords") }));
+  if (I.ransomware?.found) L.push(t("report.ransomware", { groups: I.ransomware.hits.map(h => `${h.group || "?"} (${(h.date || "").slice(0, 10)})`).join("; ") }));
   const tfHits = [I.threatfox, I.threatfoxIp].filter(x => x?.found);
-  if (tfHits.length) L.push(`ThreatFox: ${tfHits.reduce((a, t) => a + t.total, 0)} IOC(s) · ${[...new Set(tfHits.flatMap(t => t.malwares || []))].join(", ")}`);
-  if (I.urlscan && !I.urlscan.error) L.push(`urlscan: ${I.urlscan.total} escaneo(s)${I.urlscan.last ? ", último " + (I.urlscan.last.date || "").slice(0, 10) + " " + I.urlscan.last.result : ""}`);
-  if (I.shodan && !I.shodan.error && !I.shodan.notFound) L.push(`Shodan (${I.shodan.source}): puertos ${(I.shodan.ports || []).join(", ") || "—"}${I.shodan.vulns?.length ? " · CVEs: " + I.shodan.vulns.join(", ") : ""}${I.shodan.hostnames?.length ? " · " + I.shodan.hostnames.join(", ") : ""}`);
-  if (I.fofa && !I.fofa.error) L.push(`FOFA: ${I.fofa.total} resultado(s) · puertos ${(I.fofa.ports || []).join(", ")}${I.fofa.servers?.length ? " · " + I.fofa.servers.join(", ") : ""}`);
+  if (tfHits.length) L.push(t("report.threatfox", { count: tfHits.reduce((a, tf) => a + tf.total, 0), malware: [...new Set(tfHits.flatMap(tf => tf.malwares || []))].join(", ") }));
+  if (I.urlscan && !I.urlscan.error) L.push(t("report.urlscan", { total: I.urlscan.total, last: I.urlscan.last ? t("report.urlscanLast", { date: (I.urlscan.last.date || "").slice(0, 10), url: I.urlscan.last.result }) : "" }));
+  if (I.shodan && !I.shodan.error && !I.shodan.notFound) L.push(t("report.shodan", {
+    source: I.shodan.source,
+    ports: (I.shodan.ports || []).join(", ") || "—",
+    vulns: I.shodan.vulns?.length ? t("report.shodanVulns", { list: I.shodan.vulns.join(", ") }) : "",
+    hostnames: I.shodan.hostnames?.length ? " · " + I.shodan.hostnames.join(", ") : ""
+  }));
+  if (I.fofa && !I.fofa.error) L.push(t("report.fofa", { total: I.fofa.total, ports: (I.fofa.ports || []).join(", "), servers: I.fofa.servers?.length ? " · " + I.fofa.servers.join(", ") : "" }));
   const allTech = [...(s.signals?.tech || []), ...(s.headerTech || [])];
-  if (s.server) L.push(`Server: ${s.server}${s.poweredBy ? " · X-Powered-By: " + s.poweredBy : ""}`);
-  if (allTech.length) L.push("Tecnologías: " + allTech.map(t => t.name + (t.version ? " " + t.version : "")).join(", "));
-  if (I.cve?.length) L.push("CVEs por tecnología:\n" + I.cve.map(c => `- ${c.name}${c.version ? " " + c.version : ""}: ${c.total} CVE(s)` + (c.cves?.length ? " — " + c.cves.slice(0, 5).map(x => x.id + (x.score ? "(" + x.score + ")" : "")).join(", ") : "")).join("\n"));
+  if (s.server) L.push(t("report.server", { server: s.server, powered: s.poweredBy ? " · X-Powered-By: " + s.poweredBy : "" }));
+  if (allTech.length) L.push(t("report.tech", { list: allTech.map(tc => tc.name + (tc.version ? " " + tc.version : "")).join(", ") }));
+  if (I.cve?.length) L.push(t("report.cves", { list: I.cve.map(c => `- ${c.name}${c.version ? " " + c.version : ""}: ${c.total} CVE(s)` + (c.cves?.length ? " — " + c.cves.slice(0, 5).map(x => x.id + (x.score ? "(" + x.score + ")" : "")).join(", ") : "")).join("\n") }));
   const pat = s.signals?.patterns;
-  if (pat && Object.keys(pat).length) L.push("Patrones detectados:\n" + Object.entries(pat).map(([k, v]) => `- ${k}: ${v.slice(0, 8).join(", ")}`).join("\n"));
-  if (s.findings?.length) L.push("Alertas:\n" + s.findings.map(f => `- [${f.sev}] ${f.msg}`).join("\n"));
-  if (s.cookieFlags) L.push(`Cookies: ${s.cookieFlags.total} total, ${s.cookieFlags.noHttpOnly} sin HttpOnly`);
+  if (pat && Object.keys(pat).length) L.push(t("report.patterns", { list: Object.entries(pat).map(([k, v]) => `- ${patternLabel(k)}: ${v.slice(0, 8).join(", ")}`).join("\n") }));
+  if (s.findings?.length) L.push(t("report.alerts", { list: s.findings.map(f => `- [${levelLabel(f.sev)}] ${findingText(f)}`).join("\n") }));
+  if (s.cookieFlags) L.push(t("report.cookies", { total: s.cookieFlags.total, noHttpOnly: s.cookieFlags.noHttpOnly }));
   const reads = Object.entries(s.cookieReads || {});
-  if (reads.length) L.push("Scripts que tocan document.cookie:\n" + reads.map(([k, n]) => `- ${k} x${n}`).join("\n"));
-  if (s.third.length) L.push("Terceros: " + s.third.join(", "));
-  if (s.exfil.length) L.push("Exfiltración: " + s.exfil.map(e => `${e.cookie} -> ${e.dest}`).join("; "));
-  if (I.crt?.current) L.push(`Certificado: ${I.crt.current.issuer} · ${I.crt.current.from} -> ${I.crt.current.to}`);
-  if (I.crt?.subdomains?.length) L.push(`Subdominios (crt.sh, ${I.crt.subdomains.length}):\n` + I.crt.subdomains.join("\n"));
+  if (reads.length) L.push(t("report.cookieReads", { list: reads.map(([k, n]) => `- ${k} x${n}`).join("\n") }));
+  if (s.third.length) L.push(t("report.third", { list: s.third.join(", ") }));
+  if (s.exfil.length) L.push(t("report.exfil", { list: s.exfil.map(e => `${e.cookie} -> ${e.dest}`).join("; ") }));
+  if (I.crt?.current) L.push(t("report.cert", { issuer: I.crt.current.issuer, from: I.crt.current.from, to: I.crt.current.to }));
+  if (I.crt?.subdomains?.length) L.push(t("report.subs", { n: I.crt.subdomains.length, list: I.crt.subdomains.join("\n") }));
   return L.join("\n");
 }
 
 function siteMarkdown(s) {
   const I = s.intel;
   const j = (o) => "```json\n" + JSON.stringify(o, null, 2) + "\n```";
-  let md = `# Análisis OPSEC Lens · ${s.host}\n\n- URL: \`${s.url}\`\n- Fecha: ${new Date(s.analyzedAt || Date.now()).toLocaleString()}\n\n`;
-  md += "## Resumen\n\n```\n" + intelText(s) + "\n```\n\n";
-  md += "## Señales de la página\n\n" + j(s.signals || {}) + "\n\n";
-  md += "## Cookies\n\n" + j({ banderas: s.cookieFlags || null, lecturas_por_script: s.cookieReads, exfiltracion: s.exfil }) + "\n\n";
-  md += `## Terceros (${s.third.length})\n\n` + s.third.map(t => "- " + t).join("\n") + "\n\n";
-  md += "## Datos crudos de las fuentes\n\n";
+  let md = t("md.title", { host: s.host }) + `\n\n${t("md.url", { url: s.url })}\n${t("md.date", { date: new Date(s.analyzedAt || Date.now()).toLocaleString(locale()) })}\n\n`;
+  md += t("md.summary") + "\n\n```\n" + intelText(s) + "\n```\n\n";
+  md += t("md.signals") + "\n\n" + j(s.signals || {}) + "\n\n";
+  md += t("md.cookies") + "\n\n" + j({ [t("md.flags")]: s.cookieFlags || null, [t("md.readsByScript")]: s.cookieReads, [t("md.exfiltration")]: s.exfil }) + "\n\n";
+  md += t("md.third", { n: s.third.length }) + "\n\n" + s.third.map(x => "- " + x).join("\n") + "\n\n";
+  md += t("md.raw") + "\n\n";
   for (const [k, v] of Object.entries(I)) if (k !== "crt") md += `### ${k}\n\n` + j(v) + "\n\n";
-  if (I.crt && !I.crt.error) md += `## Subdominios (CT: certspotter+crt.sh+rapiddns)\n\n` + j({ actual: I.crt.current, primer_cert: I.crt.firstSeen, total_certs: I.crt.total }) +
-    `\n\n### Subdominios (${I.crt.subdomains.length})\n\n` + I.crt.subdomains.map(x => "- " + x).join("\n") + "\n";
+  if (I.crt && !I.crt.error) md += t("md.subsCT") + "\n\n" + j({ [t("md.current")]: I.crt.current, [t("md.firstCert")]: I.crt.firstSeen, [t("md.totalCerts")]: I.crt.total }) +
+    `\n\n${t("md.subsList", { n: I.crt.subdomains.length })}\n\n` + I.crt.subdomains.map(x => "- " + x).join("\n") + "\n";
   return md;
 }
 
@@ -323,13 +360,14 @@ function siteHtml(s, shot) {
   const I = s.intel || {};
   const e = (v) => String(v == null ? "" : v).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const lvlColor = { high: "#c0392b", medium: "#b9770e", low: "#1e8449", skipped: "#777", pending: "#777" };
-  const vt = (v) => !v ? "—" : v.error ? e(v.error) : v.notFound ? "sin reporte" : `${v.malicious} malicioso / ${v.suspicious} sospechoso (de ${v.malicious + v.suspicious + v.harmless + v.undetected})`;
+  const vt = (v) => !v ? "—" : v.error ? e(v.error) : v.notFound ? t("report.noReport") : t("html.vtValue", { m: v.malicious, s: v.suspicious, total: v.malicious + v.suspicious + v.harmless + v.undetected });
   const allTech = [...(s.signals?.tech || []), ...(s.headerTech || [])];
   const row = (k, v) => v == null || v === "" ? "" : `<tr><th>${e(k)}</th><td>${v}</td></tr>`;
   const pat = s.signals?.patterns || {};
+  const badgeScore = s.level === "skipped" || s.level === "pending" ? "—" : s.score + "/100";
 
-  let h = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Informe OPSEC Lens · ${e(s.host)}</title>
+  let h = `<!doctype html><html lang="${getLanguage()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${t("html.title", { host: e(s.host) })}</title>
 <style>
 :root{--line:#e2e2e2;--fg:#1b1b1b;--muted:#666;--accent:#0b3d5c}
 *{box-sizing:border-box}body{font:14px/1.55 -apple-system,Segoe UI,Roboto,sans-serif;color:var(--fg);background:#eef1f4;margin:0;padding:24px}
@@ -354,80 +392,80 @@ ul{margin:4px 0;padding-left:18px}li{margin:2px 0}
 .foot{margin-top:24px;color:var(--muted);font-size:11px;border-top:1px solid var(--line);padding-top:10px}
 @media print{body{background:#fff;padding:0}.sheet{border:0;box-shadow:none}.bar{display:none}}
 </style></head><body><div class="sheet">
-<div class="bar noprint"><button onclick="window.print()">🖨 Guardar como PDF / Imprimir</button></div>
+<div class="bar noprint"><button onclick="window.print()">${t("html.print")}</button></div>
 <div class="hero">
-  <h1>Informe de reconocimiento</h1>
-  <div class="sub">${e(s.host)} · ${e(s.url)}<br>${new Date(s.analyzedAt || Date.now()).toLocaleString()} · OPSEC Lens ${chrome.runtime.getManifest().version}</div>
-  <span class="badge" style="background:${lvlColor[s.level] || "#777"}">Riesgo ${s.level === "skipped" || s.level === "pending" ? "—" : s.score + "/100"} · ${e((s.level || "").toUpperCase())}</span>
+  <h1>${t("html.heroTitle")}</h1>
+  <div class="sub">${e(s.host)} · ${e(s.url)}<br>${new Date(s.analyzedAt || Date.now()).toLocaleString(locale())} · OPSEC Lens ${chrome.runtime.getManifest().version}</div>
+  <span class="badge" style="background:${lvlColor[s.level] || "#777"}">${t("html.badge", { score: badgeScore, level: e(levelLabel(s.level)) })}</span>
 </div>
 <div class="body">`;
-  if (shot) h += `<div class="shot"><img src="${shot}" alt="captura de la página"></div>`;
+  if (shot) h += `<div class="shot"><img src="${shot}" alt="${e(t("type.screenshot"))}"></div>`;
 
-  if (s.findings?.length) h += `<h2>Alertas</h2>` + s.findings.map(f => `<div class="alert ${f.sev}">[${e(f.sev)}] ${e(f.msg)}</div>`).join("");
+  if (s.findings?.length) h += `<h2>${t("html.alerts")}</h2>` + s.findings.map(f => `<div class="alert ${f.sev}">[${e(levelLabel(f.sev))}] ${e(findingText(f))}</div>`).join("");
 
-  h += `<h2>Infraestructura</h2><table>
+  h += `<h2>${t("html.infra")}</h2><table>
     ${row("IP", `<span class="mono">${e(s.ip || "—")}</span>${s.ipSource && s.ipSource !== "chrome" ? " (" + e(s.ipSource) + ")" : ""}`)}
-    ${row("Proveedor / ASN", e(I.ipinfo?.org || "—"))}
-    ${row("Ubicación", e([I.ipinfo?.city, I.ipinfo?.region, I.ipinfo?.country].filter(Boolean).join(", ") || "—"))}
+    ${row(t("html.providerAsn"), e(I.ipinfo?.org || "—"))}
+    ${row(t("html.location"), e([I.ipinfo?.city, I.ipinfo?.region, I.ipinfo?.country].filter(Boolean).join(", ") || "—"))}
     ${row("rDNS", `<span class="mono">${e(I.ipinfo?.hostname || "—")}</span>`)}
-    ${row("Dominio registrado", I.rdap?.created ? `${e(I.rdap.created.slice(0, 10))} (${I.rdap.ageDays} días)` : "—")}
-    ${row("Registrar", e(I.rdap?.registrar || "—"))}
-    ${row("Server", e(s.server || "—"))}
+    ${row(t("html.registered"), I.rdap?.created ? `${e(I.rdap.created.slice(0, 10))} ${t("html.days", { days: I.rdap.ageDays })}` : "—")}
+    ${row(t("html.registrar"), e(I.rdap?.registrar || "—"))}
+    ${row(t("popup.server"), e(s.server || "—"))}
     ${row("X-Powered-By", e(s.poweredBy || "—"))}
   </table>`;
 
   const rwGroups = I.ransomware?.found ? e(I.ransomware.hits.map(h => h.group).filter(Boolean).join(", ")) : "";
-  const rwTxt = !I.ransomware ? "—" : I.ransomware.found ? `<span class="high">VÍCTIMA · ${rwGroups}</span>` : "sin registros";
+  const rwTxt = !I.ransomware ? "—" : I.ransomware.found ? `<span class="high">${t("common.victim")} · ${rwGroups}</span>` : t("report.noRecords");
   const tfList = [I.threatfox, I.threatfoxIp].filter(x => x && x.found);
-  const tfCount = tfList.reduce((a, t) => a + (t.total || 0), 0);
-  const tfMw = e([...new Set(tfList.flatMap(t => t.malwares || []))].join(", "));
-  const tfTxt = tfList.length ? `<span class="high">${tfCount} IOC · ${tfMw}</span>` : (I.threatfox || I.threatfoxIp ? "sin registros" : "—");
-  h += `<h2>Reputación</h2><table>
-    ${row("VirusTotal dominio", vt(I.vtDomain))}
-    ${row("VirusTotal IP", vt(I.vtIP))}
-    ${row("AbuseIPDB", I.abuse && !I.abuse.error ? `${I.abuse.score}% · ${I.abuse.reports} reportes` : "—")}
-    ${row("URLhaus", I.urlhaus && !I.urlhaus.error ? (I.urlhaus.found ? `${I.urlhaus.total} URL(s), ${I.urlhaus.online} en línea` : "sin registros") : "—")}
-    ${row("urlscan", I.urlscan && !I.urlscan.error ? `${I.urlscan.total} escaneo(s)${I.urlscan.last ? ` · <a href="${e(I.urlscan.last.result)}">último</a>` : ""}` : "—")}
-    ${row("Shodan", I.shodan && !I.shodan.error && !I.shodan.notFound ? `puertos ${e((I.shodan.ports || []).join(", "))}${I.shodan.vulns?.length ? ` · ${I.shodan.vulns.length} CVE` : ""}` : "—")}
-    ${row("FOFA", I.fofa && !I.fofa.error ? `${I.fofa.total} host(s)` : "—")}
-    ${row("ransomware.live", rwTxt)}
-    ${row("ThreatFox", tfTxt)}
+  const tfCount = tfList.reduce((a, tf) => a + (tf.total || 0), 0);
+  const tfMw = e([...new Set(tfList.flatMap(tf => tf.malwares || []))].join(", "));
+  const tfTxt = tfList.length ? `<span class="high">${t("popup.iocSummary", { count: tfCount, malware: tfMw })}</span>` : (I.threatfox || I.threatfoxIp ? t("report.noRecords") : "—");
+  h += `<h2>${t("html.reputation")}</h2><table>
+    ${row(t("html.vtDomain"), vt(I.vtDomain))}
+    ${row(t("html.vtIP"), vt(I.vtIP))}
+    ${row("AbuseIPDB", I.abuse && !I.abuse.error ? `${I.abuse.score}% · ${t("html.reports", { n: I.abuse.reports })}` : "—")}
+    ${row("URLhaus", I.urlhaus && !I.urlhaus.error ? (I.urlhaus.found ? `${t("report.urlhausFound", { total: I.urlhaus.total, online: I.urlhaus.online })}` : t("report.noRecords")) : "—")}
+    ${row(t("popup.urlscan"), I.urlscan && !I.urlscan.error ? `${t("html.scanCount", { n: I.urlscan.total })}${I.urlscan.last ? ` · <a href="${e(I.urlscan.last.result)}">${t("html.last")}</a>` : ""}` : "—")}
+    ${row(t("popup.shodan"), I.shodan && !I.shodan.error && !I.shodan.notFound ? `${t("html.ports", { list: e((I.shodan.ports || []).join(", ")) })}${I.shodan.vulns?.length ? ` · ${t("html.cveCount", { n: I.shodan.vulns.length })}` : ""}` : "—")}
+    ${row(t("popup.fofa"), I.fofa && !I.fofa.error ? t("html.hostCount", { n: I.fofa.total }) : "—")}
+    ${row(t("popup.ransomware"), rwTxt)}
+    ${row(t("popup.threatfox"), tfTxt)}
   </table>`;
 
   if (allTech.length) {
-    h += `<h2>Tecnologías</h2><p>${allTech.map(t => `<span class="pill">${e(t.name)}${t.version ? " " + e(t.version) : ""}</span>`).join("")}</p>`;
-    if (I.cve?.length) h += I.cve.map(c => `<p><b>${e(c.name)}${c.version ? " " + e(c.version) : ""}</b> — ${c.total} CVE(s)<ul>${(c.cves || []).slice(0, 10).map(x => `<li><a href="https://nvd.nist.gov/vuln/detail/${e(x.id)}">${e(x.id)}</a> ${x.score != null ? `<b class="${x.score >= 7 ? "high" : x.score >= 4 ? "medium" : "low"}">${x.score}</b>` : ""} ${e((x.desc || "").slice(0, 120))}</li>`).join("")}</ul></p>`).join("");
+    h += `<h2>${t("html.tech")}</h2><p>${allTech.map(tc => `<span class="pill">${e(tc.name)}${tc.version ? " " + e(tc.version) : ""}</span>`).join("")}</p>`;
+    if (I.cve?.length) h += I.cve.map(c => `<p><b>${e(c.name)}${c.version ? " " + e(c.version) : ""}</b> — ${t("html.cveTotal", { n: c.total })}<ul>${(c.cves || []).slice(0, 10).map(x => `<li><a href="https://nvd.nist.gov/vuln/detail/${e(x.id)}">${e(x.id)}</a> ${x.score != null ? `<b class="${x.score >= 7 ? "high" : x.score >= 4 ? "medium" : "low"}">${x.score}</b>` : ""} ${e((x.desc || "").slice(0, 120))}</li>`).join("")}</ul></p>`).join("");
   }
 
   if (Object.keys(pat).length) {
-    const lb = { telegram: "Telegram", telegramBot: "Bot Telegram", discordWebhook: "Webhook Discord", discordInvite: "Discord", discordCdn: "CDN Discord", tunnel: "Túnel", pastebin: "Pastebin", anonFiles: "Hosting anónimo", onion: "Tor .onion", ipPort: "IP:puerto", base64Blob: "Base64", powershell: "PowerShell/LOLbin", webshell: "Webshell", cookieTheft: "Robo de cookies", jsObfuscation: "JS ofuscado", xssReflect: "XSS reflejado", walletDrainer: "Wallet drainer", crypto: "Cripto" };
-    h += `<h2>Patrones en la página</h2><table>` + Object.entries(pat).map(([k, v]) => `<tr><th>${e(lb[k] || k)}</th><td class="mono">${v.slice(0, 10).map(e).join("<br>")}</td></tr>`).join("") + `</table>`;
+    h += `<h2>${t("html.patterns")}</h2><table>` + Object.entries(pat).map(([k, v]) => `<tr><th>${e(patternLabel(k))}</th><td class="mono">${v.slice(0, 10).map(e).join("<br>")}</td></tr>`).join("") + `</table>`;
   }
 
   const cf = s.cookieFlags;
-  h += `<h2>Cookies y terceros</h2><table>
-    ${row("Cookies", cf ? `${cf.total} total · ${cf.noHttpOnly} sin HttpOnly${cf.noSecure != null ? ` · ${cf.noSecure} sin Secure` : ""}` : "—")}
-    ${row("Exfiltración", s.exfil.length ? `<span class="high">${s.exfil.map(x => e(x.cookie + " → " + x.dest)).join("; ")}</span>` : "ninguna")}
-    ${row("Terceros (" + s.third.length + ")", s.third.length ? `<span class="mono">${s.third.map(e).join(", ")}</span>` : "—")}
+  const cookieTxt = cf ? t("html.cookiesLine", { total: cf.total, noHttpOnly: cf.noHttpOnly }) + (cf.noSecure != null ? ` · ${t("html.noSecure", { n: cf.noSecure })}` : "") : "—";
+  h += `<h2>${t("html.cookiesThird")}</h2><table>
+    ${row(t("popup.cookies"), cookieTxt)}
+    ${row(t("html.exfil"), s.exfil.length ? `<span class="high">${s.exfil.map(x => e(x.cookie + " → " + x.dest)).join("; ")}</span>` : t("html.none"))}
+    ${row(t("html.third", { n: s.third.length }), s.third.length ? `<span class="mono">${s.third.map(e).join(", ")}</span>` : "—")}
   </table>`;
 
   if (I.crt && !I.crt.error && I.crt.subdomains?.length) {
-    h += `<h2>Subdominios · CT (${I.crt.subdomains.length})</h2><div class="cols mono">${I.crt.subdomains.map(x => e(x)).join("<br>")}</div>`;
+    h += `<h2>${t("html.subs", { n: I.crt.subdomains.length })}</h2><div class="cols mono">${I.crt.subdomains.map(x => e(x)).join("<br>")}</div>`;
   }
 
-  h += `<div class="foot">Generado por OPSEC Lens · reconocimiento pasivo. Verifica los hallazgos antes de accionar.</div></div></div></body></html>`;
+  h += `<div class="foot">${t("html.foot")}</div></div></div></body></html>`;
   return h;
 }
 
 async function saveIntel(tab, onlySubs = false) {
   const s = await getTab(tab.id);
-  if (!s) return { error: "No hay análisis de esta pestaña. Recarga la página." };
+  if (!s) return { error: t("bg.noAnalysisTab") };
   if (onlySubs) {
     if (!s.intel.crt) { s.intel.crt = await intel.crtsh(s.host); persist(tab.id); }
-    if (!s.intel.crt?.subdomains?.length) return { error: "crt.sh no devolvió subdominios" };
-    return vaultAdd({ type: "subdominios", text: s.intel.crt.subdomains.join("\n"), url: tab.url, title: `Subdominios de ${s.reg} (crt.sh)`, tabId: tab.id, ctx: await ctxFor(tab.id) });
+    if (!s.intel.crt?.subdomains?.length) return { error: t("bg.noSubsFromCrt") };
+    return vaultAdd({ type: "subdominios", text: s.intel.crt.subdomains.join("\n"), url: tab.url, title: t("bg.subsTitle", { reg: s.reg }), tabId: tab.id, ctx: await ctxFor(tab.id) });
   }
-  return vaultAdd({ type: "análisis", text: intelText(s), url: tab.url, title: `Análisis OPSEC Lens · ${s.host}`, tabId: tab.id, ctx: await ctxFor(tab.id) });
+  return vaultAdd({ type: "analysis", text: intelText(s), url: tab.url, title: t("bg.analysisTitle", { host: s.host }), tabId: tab.id, ctx: await ctxFor(tab.id) });
 }
 
 function badgeFlash(tabId) {
@@ -437,7 +475,7 @@ function badgeFlash(tabId) {
   setTimeout(async () => { const s = await getTab(tabId); if (s) setBadge(tabId, s); else chrome.action.setBadgeText({ tabId, text: "" }); }, 1200);
 }
 
-// ================= Análisis =================
+// ================= Analysis =================
 function setBadge(tabId, s) {
   const map = { high: ["!", "#c0392b"], medium: ["?", "#d68910"], low: ["ok", "#1e8449"], pending: ["…", "#777"], skipped: ["", "#777"] };
   const [t, c] = map[s.level] || ["", "#777"];
@@ -451,83 +489,90 @@ function notify(title, message) {
 
 function score(s) {
   const F = [];
-  const add = (sev, pts, msg) => F.push({ sev, pts, msg });
+  const add = (sev, pts, key, params) => F.push({ sev, pts, msg: t(key, params), i18nKey: key, i18nParams: params });
   const I = s.intel;
   const cdn = I.ipinfo?.org && CDN.test(I.ipinfo.org);
 
-  if (s.proto === "http:") add("medium", 10, "Conexión sin cifrar (HTTP).");
-  if (/^xn--|\.xn--/.test(s.host)) add("medium", 20, "Dominio con punycode (posible homógrafo): " + s.host);
+  if (s.proto === "http:") add("medium", 10, "finding.http");
+  if (/^xn--|\.xn--/.test(s.host)) add("medium", 20, "finding.punycode", { host: s.host });
   const brands = brandMismatch(s.host, s.signals?.pwFields ? s.signals.title : "");
-  if (brands.length) add(s.signals?.pwFields ? "high" : "medium", s.signals?.pwFields ? 35 : 20, "Menciona marca(s) que no son el dueño del dominio: " + brands.join(", "));
+  if (brands.length) add(s.signals?.pwFields ? "high" : "medium", s.signals?.pwFields ? 35 : 20, "finding.brand", { brands: brands.join(", ") });
   const suffix = s.reg.split(".").slice(1).join(".");
-  if (FREE_HOSTING.has(suffix)) add(s.signals?.pwFields ? "high" : "low", s.signals?.pwFields ? 25 : 5, `Alojado en plataforma gratuita/túnel (${suffix}).`);
-  if (/^\d+\.\d+\.\d+\.\d+$/.test(s.host)) add("medium", 15, "Se accede por IP directa, sin dominio.");
-  if ((s.host.match(/-/g) || []).length >= 3 || s.host.length > 50) add("low", 5, "Hostname largo o con muchos guiones.");
+  if (FREE_HOSTING.has(suffix)) add(s.signals?.pwFields ? "high" : "low", s.signals?.pwFields ? 25 : 5, "finding.freeHosting", { suffix });
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(s.host)) add("medium", 15, "finding.directIp");
+  if ((s.host.match(/-/g) || []).length >= 3 || s.host.length > 50) add("low", 5, "finding.longHost");
 
   if (I.rdap?.ageDays != null) {
-    if (I.rdap.ageDays < 30) add("high", 30, `Dominio registrado hace ${I.rdap.ageDays} días.`);
-    else if (I.rdap.ageDays < 180) add("medium", 10, `Dominio reciente (${I.rdap.ageDays} días).`);
+    if (I.rdap.ageDays < 30) add("high", 30, "finding.domainAgeNew", { days: I.rdap.ageDays });
+    else if (I.rdap.ageDays < 180) add("medium", 10, "finding.domainAgeRecent", { days: I.rdap.ageDays });
   }
   if (I.vtDomain && !I.vtDomain.error && !I.vtDomain.notFound) {
     const m = I.vtDomain.malicious, su = I.vtDomain.suspicious;
-    if (m >= 3) add("high", 40, `VirusTotal: ${m} motores marcan el dominio como malicioso.`);
-    else if (m >= 1) add("medium", 20, `VirusTotal: ${m} motor(es) marcan el dominio como malicioso.`);
-    else if (su >= 1) add("low", 8, `VirusTotal: ${su} detección(es) sospechosas del dominio.`);
+    if (m >= 3) add("high", 40, "finding.vtDomainHigh", { n: m });
+    else if (m >= 1) add("medium", 20, "finding.vtDomainMedium", { n: m });
+    else if (su >= 1) add("low", 8, "finding.vtDomainSuspicious", { n: su });
   }
   if (I.vtIP && !I.vtIP.error && I.vtIP.malicious >= 1) {
-    add(cdn ? "low" : "medium", cdn ? 3 : 15, `VirusTotal: la IP tiene ${I.vtIP.malicious} detección(es)${cdn ? " (IP compartida de CDN, poco significativo)" : ""}.`);
+    if (cdn) add("low", 3, "finding.vtIpHitsCdn", { n: I.vtIP.malicious });
+    else add("medium", 15, "finding.vtIpHits", { n: I.vtIP.malicious, cdn: "" });
   }
   if (I.abuse && !I.abuse.error) {
-    if (I.abuse.score >= 50) add(cdn ? "low" : "high", cdn ? 3 : 25, `AbuseIPDB: confianza de abuso ${I.abuse.score}% (${I.abuse.reports} reportes)${cdn ? " – CDN compartida" : ""}.`);
-    else if (I.abuse.score >= 10) add("low", cdn ? 1 : 8, `AbuseIPDB: confianza de abuso ${I.abuse.score}%.`);
-    if (I.abuse.tor) add("medium", 10, "La IP del servidor es nodo Tor.");
+    if (I.abuse.score >= 50) {
+      if (cdn) add("low", 3, "finding.abuseHighCdn", { score: I.abuse.score, reports: I.abuse.reports });
+      else add("high", 25, "finding.abuseHigh", { score: I.abuse.score, reports: I.abuse.reports, cdn: "" });
+    } else if (I.abuse.score >= 10) add("low", cdn ? 1 : 8, "finding.abuseLow", { score: I.abuse.score });
+    if (I.abuse.tor) add("medium", 10, "finding.tor");
   }
-  if (I.urlhaus?.found) add(I.urlhaus.online ? "high" : "medium", I.urlhaus.online ? 45 : 15, `URLhaus: ${I.urlhaus.total} URL(s) de malware en este host (${I.urlhaus.online} en línea). ${I.urlhaus.threats.join(", ")}`);
-  if (I.gsb?.matches?.length) add("high", 50, "Google Safe Browsing: " + I.gsb.matches.join(", "));
-  if (I.ransomware?.found) add("high", 40, `ransomware.live: el dominio figura como víctima de ransomware (grupo ${[...new Set(I.ransomware.hits.map(h => h.group).filter(Boolean))].join(", ") || "?"}).`);
+  if (I.urlhaus?.found) add(I.urlhaus.online ? "high" : "medium", I.urlhaus.online ? 45 : 15, "finding.urlhaus", { total: I.urlhaus.total, online: I.urlhaus.online, threats: I.urlhaus.threats.join(", ") });
+  if (I.gsb?.matches?.length) add("high", 50, "finding.gsb", { matches: I.gsb.matches.join(", ") });
+  if (I.ransomware?.found) add("high", 40, "finding.ransomware", { groups: [...new Set(I.ransomware.hits.map(h => h.group).filter(Boolean))].join(", ") || "?" });
   const tfHits = [I.threatfox, I.threatfoxIp].filter(x => x && x.found);
-  if (tfHits.length) { const mw = [...new Set(tfHits.flatMap(t => t.malwares || []))].filter(Boolean); add("high", 35, "ThreatFox: dominio/IP asociado a C2 o malware" + (mw.length ? ` (${mw.slice(0, 4).join(", ")})` : "") + "."); }
-  if (I.urlscan?.tags?.some(t => /phish|malicious|scam/i.test(t))) add("medium", 15, "urlscan: escaneos previos etiquetados " + I.urlscan.tags.join(", "));
-  if (I.shodan && !I.shodan.error && !I.shodan.notFound && I.shodan.vulns?.length) add("medium", 12, `Shodan: ${I.shodan.vulns.length} CVE(s) en el host (${I.shodan.vulns.slice(0, 4).join(", ")}).`);
+  if (tfHits.length) {
+    const mw = [...new Set(tfHits.flatMap(tf => tf.malwares || []))].filter(Boolean);
+    if (mw.length) add("high", 35, "finding.threatfoxWith", { list: mw.slice(0, 4).join(", ") });
+    else add("high", 35, "finding.threatfox", { malware: "" });
+  }
+  if (I.urlscan?.tags?.some(tag => /phish|malicious|scam/i.test(tag))) add("medium", 15, "finding.urlscanTags", { tags: I.urlscan.tags.join(", ") });
+  if (I.shodan && !I.shodan.error && !I.shodan.notFound && I.shodan.vulns?.length) add("medium", 12, "finding.shodanVulns", { n: I.shodan.vulns.length, list: I.shodan.vulns.slice(0, 4).join(", ") });
   if (I.cve?.length) {
     const crit = I.cve.flatMap(c => (c.cves || []).filter(x => x.score >= 9).map(x => x.id));
     const high = I.cve.flatMap(c => (c.cves || []).filter(x => x.score >= 7 && x.score < 9).map(x => x.id));
     const techNames = I.cve.map(c => c.name + (c.version ? " " + c.version : "")).join(", ");
-    if (crit.length) add("high", 20, `CVE crítico(s) en tecnología detectada (${techNames}): ${crit.slice(0, 4).join(", ")}`);
-    else if (high.length) add("medium", 12, `CVE de severidad alta en tecnología detectada (${techNames}): ${high.slice(0, 4).join(", ")}`);
+    if (crit.length) add("high", 20, "finding.cveCritical", { tech: techNames, list: crit.slice(0, 4).join(", ") });
+    else if (high.length) add("medium", 12, "finding.cveHigh", { tech: techNames, list: high.slice(0, 4).join(", ") });
   }
 
   const sg = s.signals;
   if (sg) {
-    if (sg.pwFields && s.proto === "http:") add("high", 30, "Pide contraseña sobre HTTP.");
-    const foreign = (sg.formTargets || []).filter(t => { try { return regDomain(new URL(t).hostname) !== s.reg; } catch (_) { return false; } });
-    if (foreign.length) add("high", 30, "Formulario con contraseña/tarjeta envía datos a otro dominio: " + foreign.join(", "));
-    if (sg.cardFields) add("low", 5, `Pide datos de tarjeta (${sg.cardFields} campo(s)).`);
-    if (sg.mixed) add("low", 5, `${sg.mixed} recurso(s) cargados por HTTP en página HTTPS.`);
-    if (sg.hiddenIframes) add("low", 5, `${sg.hiddenIframes} iframe(s) ocultos.`);
-    if (sg.metaRefresh) add("low", 5, "Redirección por meta refresh: " + sg.metaRefresh.slice(0, 80));
+    if (sg.pwFields && s.proto === "http:") add("high", 30, "finding.pwHttp");
+    const foreign = (sg.formTargets || []).filter(target => { try { return regDomain(new URL(target).hostname) !== s.reg; } catch (_) { return false; } });
+    if (foreign.length) add("high", 30, "finding.foreignForm", { list: foreign.join(", ") });
+    if (sg.cardFields) add("low", 5, "finding.cardFields", { n: sg.cardFields });
+    if (sg.mixed) add("low", 5, "finding.mixed", { n: sg.mixed });
+    if (sg.hiddenIframes) add("low", 5, "finding.hiddenIframes", { n: sg.hiddenIframes });
+    if (sg.metaRefresh) add("low", 5, "finding.metaRefresh", { value: sg.metaRefresh.slice(0, 80) });
     const pat = sg.patterns || {};
-    if (pat.telegram?.length) add("medium", 12, `Telegram en la página (${pat.telegram.length}): ` + pat.telegram.slice(0, 4).join(", "));
-    if (pat.telegramBot?.length) add("high", 20, "Posible bot de Telegram (usado para exfil/C2): " + pat.telegramBot.slice(0, 3).join(", "));
-    if (pat.discordWebhook?.length) add("high", 25, "Webhook de Discord (exfiltración de datos típica de stealers).");
-    if (pat.discordInvite?.length) add("low", 5, "Invitación de Discord en la página.");
-    if (pat.discordCdn?.length) add("medium", 15, "Archivo alojado en CDN de Discord (hosting común de malware): " + pat.discordCdn.slice(0, 2).join(", "));
-    if (pat.tunnel?.length) add("medium", 12, "Túnel de exposición (ngrok/cloudflared/serveo…): " + pat.tunnel.slice(0, 3).join(", "));
-    if (pat.webshell?.length) add("high", 20, "Indicios de webshell (c99/r57/cmd=/eval($_GET)).");
-    if (pat.cookieTheft?.length) add("high", 30, "Robo de cookies: un script lee document.cookie y lo envía en una petición.");
-    if (pat.jsObfuscation?.length) add("medium", 12, "JavaScript ofuscado (eval/atob/fromCharCode): posible payload oculto.");
-    if (pat.xssReflect?.length) add("medium", 15, "Marcadores de XSS reflejado en la URL (<script>/onerror/javascript:): " + pat.xssReflect[0]);
-    if (pat.pastebin?.length) add("medium", 10, "Enlace(s) a Pastebin (payloads/C2): " + pat.pastebin.slice(0, 3).join(", "));
-    if (pat.anonFiles?.length) add("medium", 12, "Hosting anónimo de archivos (malware): " + pat.anonFiles.slice(0, 3).join(", "));
-    if (pat.onion?.length) add("medium", 12, "Enlace(s) .onion (Tor): " + pat.onion.slice(0, 2).join(", "));
-    if (pat.ipPort?.length) add("medium", 10, "IP:puerto embebido (posible C2): " + pat.ipPort.slice(0, 4).join(", "));
-    if (pat.powershell?.length) add("high", 25, "Comandos tipo PowerShell/LOLbin en la página (ClickFix/ejecución).");
-    if (pat.walletDrainer?.length) add("high", 25, "Posible drenador de wallet (pide seed/clave privada).");
-    if (pat.base64Blob?.length) add("low", 5, "Bloque base64 largo embebido (posible payload).");
-    if (pat.crypto?.length) add("low", 4, `Direcciones cripto en la página (${pat.crypto.length}).`);
+    if (pat.telegram?.length) add("medium", 12, "finding.telegram", { n: pat.telegram.length, list: pat.telegram.slice(0, 4).join(", ") });
+    if (pat.telegramBot?.length) add("high", 20, "finding.telegramBot", { list: pat.telegramBot.slice(0, 3).join(", ") });
+    if (pat.discordWebhook?.length) add("high", 25, "finding.discordWebhook");
+    if (pat.discordInvite?.length) add("low", 5, "finding.discordInvite");
+    if (pat.discordCdn?.length) add("medium", 15, "finding.discordCdn", { list: pat.discordCdn.slice(0, 2).join(", ") });
+    if (pat.tunnel?.length) add("medium", 12, "finding.tunnel", { list: pat.tunnel.slice(0, 3).join(", ") });
+    if (pat.webshell?.length) add("high", 20, "finding.webshell");
+    if (pat.cookieTheft?.length) add("high", 30, "finding.cookieTheft");
+    if (pat.jsObfuscation?.length) add("medium", 12, "finding.jsObfuscation");
+    if (pat.xssReflect?.length) add("medium", 15, "finding.xssReflect", { value: pat.xssReflect[0] });
+    if (pat.pastebin?.length) add("medium", 10, "finding.pastebin", { list: pat.pastebin.slice(0, 3).join(", ") });
+    if (pat.anonFiles?.length) add("medium", 12, "finding.anonFiles", { list: pat.anonFiles.slice(0, 3).join(", ") });
+    if (pat.onion?.length) add("medium", 12, "finding.onion", { list: pat.onion.slice(0, 2).join(", ") });
+    if (pat.ipPort?.length) add("medium", 10, "finding.ipPort", { list: pat.ipPort.slice(0, 4).join(", ") });
+    if (pat.powershell?.length) add("high", 25, "finding.powershell");
+    if (pat.walletDrainer?.length) add("high", 25, "finding.walletDrainer");
+    if (pat.base64Blob?.length) add("low", 5, "finding.base64Blob");
+    if (pat.crypto?.length) add("low", 4, "finding.crypto", { n: pat.crypto.length });
   }
-  if (s.exfil.length) add("high", 30, "Valor de cookie enviado a tercero: " + s.exfil.map(e => `${e.cookie} → ${e.dest}`).join("; "));
-  if (s.cookieFlags?.weakSession?.length) add("medium", 10, "Cookies de sesión accesibles desde JavaScript (sin HttpOnly): " + s.cookieFlags.weakSession.join(", "));
+  if (s.exfil.length) add("high", 30, "finding.cookieExfil", { list: s.exfil.map(e => `${e.cookie} → ${e.dest}`).join("; ") });
+  if (s.cookieFlags?.weakSession?.length) add("medium", 10, "finding.weakSession", { list: s.cookieFlags.weakSession.join(", ") });
 
   const total = Math.min(100, F.reduce((a, f) => a + f.pts, 0));
   s.findings = F.sort((a, b) => b.pts - a.pts);
@@ -557,16 +602,17 @@ async function analyze(tabId, force = false) {
   const s = await getTab(tabId);
   if (!s || !/^https?:$/.test(s.proto)) return s;
   const st = await getSettings();
-  if (st.paused) { PAUSED = true; return s; } // re-confirma por si el flag quedó viejo tras dormir
+  if (st.paused) { PAUSED = true; return s; } // re-confirm in case the flag was stale after sleep
   const allow = st.allowlist.split(/\s+/).filter(Boolean).map(d => d.toLowerCase());
   if (!force && allow.some(d => s.host === d || s.host.endsWith("." + d))) {
-    s.level = "skipped"; s.skipped = "Dominio en lista de confianza (no se consultan APIs)";
+    s.level = "skipped"; s.skippedKey = "bg.skippedAllowlist"; s.skippedParams = null;
     await cookieAudit(tabId, s); score(s); s.level = s.score >= 20 ? s.level : "skipped";
     setBadge(tabId, s); persist(tabId); return s;
   }
-  if (isLocalHost(s.host)) { s.level = "skipped"; s.skipped = "Host local/privado"; setBadge(tabId, s); persist(tabId); return s; }
-  if (!force && !st.auto) { s.level = "skipped"; s.skipped = "Análisis automático desactivado — usa «Analizar»"; setBadge(tabId, s); persist(tabId); return s; }
+  if (isLocalHost(s.host)) { s.level = "skipped"; s.skippedKey = "bg.skippedLocal"; s.skippedParams = null; setBadge(tabId, s); persist(tabId); return s; }
+  if (!force && !st.auto) { s.level = "skipped"; s.skippedKey = "bg.skippedAuto"; s.skippedParams = null; setBadge(tabId, s); persist(tabId); return s; }
 
+  s.skipped = null; s.skippedKey = null; s.skippedParams = null;
   s.analyzing = true; s.level = "pending"; setBadge(tabId, s); persist(tabId);
   const K = st.keys, S = st.sources;
 
@@ -590,7 +636,7 @@ async function analyze(tabId, force = false) {
     threatfox: K.threatfox && S.threatfox ? intel.threatfox(s.reg, K.threatfox) : null,
     threatfoxIp: K.threatfox && S.threatfox && ip ? intel.threatfox(ip, K.threatfox) : null
   };
-  // Resultados parciales conforme llegan (VT puede tardar por el límite de 4/min)
+  // Partial results as they arrive (VT may take time due to 4/min limit)
   await Promise.all(Object.entries(jobs).filter(([, p]) => p).map(async ([k, p]) => {
     try { s.intel[k] = await p; } catch (e) { s.intel[k] = { error: e.message }; }
     score(s); setBadge(tabId, s); persist(tabId);
@@ -601,14 +647,14 @@ async function analyze(tabId, force = false) {
 
   if (s.score >= st.notifyThreshold && !notified.has(s.host)) {
     notified.add(s.host);
-    notify(`⚠ Riesgo ${s.score}/100 · ${s.host}`, s.findings.slice(0, 3).map(f => "• " + f.msg).join("\n"));
+    notify(t("bg.riskNotify", { score: s.score, host: s.host }), s.findings.slice(0, 3).map(f => "• " + findingText(f)).join("\n"));
   }
   if (st.autoCve !== false) await autoCves(tabId, s);
   if (st.historyLog !== false) await addHistory(s);
   return s;
 }
 
-// Busca CVEs de las tecnologías detectadas (automático). Cacheado 6 h, máx 8 consultas.
+// Finds CVEs for detected technologies (automatic). Cached 6h, max 8 queries.
 async function autoCves(tabId, s) {
   if (s.cveDone) return;
   const all = [...(s.signals?.tech || []), ...(s.headerTech || [])];
@@ -665,8 +711,8 @@ async function addHistory(s) {
   } catch (e) { console.warn("historial", e); }
 }
 
-// ================= Red: IP real, terceros, exfiltración de cookies =================
-// Tecnologías desde los headers (Server, X-Powered-By…)
+// ================= Network: real IP, third parties, cookie exfiltration =================
+// Technologies from headers (Server, X-Powered-By...)
 const headerTechByTab = new Map();
 function parseHeaderTech(headers) {
   const h = {};
@@ -701,7 +747,7 @@ chrome.webRequest.onResponseStarted.addListener((d) => {
   if (d.tabId < 0 || d.type !== "main_frame") return;
   if (!/^https?:/.test(d.url)) return;
   let ip = d.ip;
-  // Detrás de un proxy (Burp, Tor, VPN local) Chrome reporta la IP del proxy: se resuelve por DoH.
+  // Behind a proxy (Burp, Tor, local VPN) Chrome reports the proxy IP: resolved via DoH.
   if (ip && isPrivateIP(ip) && !isLocalHost(new URL(d.url).hostname)) ip = null;
   const s = newState(d.url, ip);
   if (d.ip && !ip) s.proxyIP = d.ip;
@@ -741,7 +787,7 @@ chrome.webRequest.onBeforeRequest.addListener((d) => {
     if (hay.includes(c.value) && !s.exfil.some(e => e.cookie === c.name && e.dest === r)) {
       s.exfil.push({ cookie: c.name, dest: r, url: d.url.slice(0, 200) });
       score(s); setBadge(d.tabId, s); persist(d.tabId);
-      notify(`Cookie enviada a tercero · ${s.host}`, `«${c.name}» viajó hacia ${r}`);
+      notify(t("bg.cookieSentTitle", { host: s.host }), t("bg.cookieSentMsg", { name: c.name, dest: r }));
     }
   }
 }, { urls: ["<all_urls>"] }, ["requestBody"]);
@@ -764,7 +810,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         if (AUTO || s.analyzedAt) { score(s); setBadge(tabId, s); }
         else { s.level = "idle"; chrome.action.setBadgeText({ tabId, text: "" }).catch(() => {}); }
         persist(tabId);
-        // la detección de tecnologías llega aquí (DOM): dispara los CVEs si procede
+        // technology detection arrives here (DOM): triggers CVEs if applicable
         const st2 = await getSettings();
         if (st2.autoCve !== false && !PAUSED && s.analyzedAt) autoCves(tabId, s);
         return reply({});
@@ -777,17 +823,17 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         return reply({});
       }
       case "getState": return reply({ state: await getTab(tabId), settings: await getSettings(), presets: PRESETS, activePreset: ACTIVE_PRESET });
-      case "reroll": { await applyProtections(); return reply({ activePreset: ACTIVE_PRESET, label: PRESETS[ACTIVE_PRESET]?.label || ACTIVE_PRESET }); }
+      case "reroll": { await applyProtections(); return reply({ activePreset: ACTIVE_PRESET, label: presetName(ACTIVE_PRESET) }); }
       case "analyze": return reply({ state: await analyze(tabId, true) });
       case "crtsh": {
         const s = await getTab(tabId);
-        if (!s) return reply({ error: "Sin datos de la pestaña" });
+        if (!s) return reply({ error: t("bg.noTabData") });
         s.intel.crt = await intel.crtsh(s.host); persist(tabId);
         return reply({ crt: s.intel.crt });
       }
       case "urlscanSubmit": {
         const st = await getSettings();
-        if (!st.keys.urlscan) return reply({ error: "Falta API key de urlscan" });
+        if (!st.keys.urlscan) return reply({ error: t("bg.missingUrlscanKey") });
         return reply(await intel.urlscanSubmit(msg.url, st.keys.urlscan));
       }
       case "setPreset": {
@@ -798,44 +844,44 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       case "applySettings": { await applyProtections(); return reply({ ok: true }); }
       case "vaultSaveSelection": {
         const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-        return reply(tab ? await saveSelection(tab) : { error: "Sin pestaña" });
+        return reply(tab ? await saveSelection(tab) : { error: t("bg.noTab") });
       }
       case "vaultSavePage": {
         const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-        return reply(tab ? await savePage(tab) : { error: "Sin pestaña" });
+        return reply(tab ? await savePage(tab) : { error: t("bg.noTab") });
       }
       case "vaultShot": {
         const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-        return reply(tab ? await saveShot(tab) : { error: "Sin pestaña" });
+        return reply(tab ? await saveShot(tab) : { error: t("bg.noTab") });
       }
       case "vaultIntel":
       case "vaultSubs": {
         let tab;
         if (msg.tabId != null) tab = await chrome.tabs.get(msg.tabId);
         else [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-        return reply(tab ? await saveIntel(tab, msg.type === "vaultSubs") : { error: "Sin pestaña" });
+        return reply(tab ? await saveIntel(tab, msg.type === "vaultSubs") : { error: t("bg.noTab") });
       }
       case "getIntelText": {
         const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
         const s = tab ? await getTab(tab.id) : null;
-        return reply(s ? { text: intelText(s) } : { error: "Sin análisis para la pestaña activa (recárgala)" });
+        return reply(s ? { text: intelText(s) } : { error: t("bg.noAnalysisActive") });
       }
       case "getSubs": {
         const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
         const s = tab ? await getTab(tab.id) : null;
-        if (!s) return reply({ error: "Sin datos de la pestaña activa" });
+        if (!s) return reply({ error: t("bg.noActiveTabData") });
         if (!s.intel.crt || s.intel.crt.error) { s.intel.crt = await intel.crtsh(s.host); persist(tab.id); }
         return reply(s.intel.crt);
       }
       case "vaultAddItem": {
         const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
         const it = msg.item || {};
-        return reply(await vaultAdd({ type: it.tipo || "nota", text: it.texto || "", title: it.titulo || tab?.title || "",
-          note: it.nota || "", by: "IA", url: tab?.url || "", tabId: tab?.id, ctx: tab ? await ctxFor(tab.id) : null }));
+        return reply(await vaultAdd({ type: it.type || "note", text: it.text || "", title: it.title || tab?.title || "",
+          note: it.note || "", by: "IA", url: tab?.url || "", tabId: tab?.id, ctx: tab ? await ctxFor(tab.id) : null }));
       }
       case "exportSite": {
         const s = await getTab(tabId);
-        if (!s) return reply({ error: "Sin análisis para exportar" });
+        if (!s) return reply({ error: t("bg.noAnalysisExport") });
         const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
         const ext = msg.format === "json" ? "json" : msg.format === "html" ? "html" : "md";
         const name = `opsec-lens/${s.host}-${stamp}.${ext}`;
@@ -845,7 +891,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
           if (atab && safeReg(atab.url) === s.reg) { try { shot = await chrome.tabs.captureVisibleTab(atab.windowId, { format: "jpeg", quality: 60 }); } catch (_) {} }
         }
         const body = msg.format === "json"
-          ? JSON.stringify({ exportado: new Date().toISOString(), herramienta: "OPSEC Lens " + chrome.runtime.getManifest().version, sitio: s }, null, 2)
+          ? JSON.stringify({ exported: new Date().toISOString(), tool: "OPSEC Lens " + chrome.runtime.getManifest().version, site: s }, null, 2)
           : msg.format === "html" ? siteHtml(s, shot) : siteMarkdown(s);
         const mime = msg.format === "json" ? "application/json" : msg.format === "html" ? "text/html" : "text/markdown";
         await chrome.downloads.download({ url: `data:${mime};charset=utf-8,` + encodeURIComponent(body), filename: name, saveAs: false });
@@ -875,13 +921,13 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
           const cur = await from.get(["vault", "chat"]);
           if (cur.vault || cur.chat) await to.set({ vault: cur.vault || [], chat: cur.chat || [] });
           await from.remove(["vault", "chat"]);
-        } catch (e) { console.warn("migración bóveda", e); }
+        } catch (e) { console.warn("vault migration", e); }
         await saveSettings({ persistVault: on });
         return reply({ ok: true });
       }
       case "getCves": {
         const s = await getTab(tabId);
-        if (!s) return reply({ error: "Sin datos de la pestaña" });
+        if (!s) return reply({ error: t("bg.noTabData") });
         const all = [...(s.signals?.tech || []), ...(s.headerTech || [])];
         const seen = new Set(), queries = [];
         for (const t of all) {
@@ -927,14 +973,14 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   return true;
 });
 
-// ================= Menú contextual y atajos =================
+// ================= Context menu and shortcuts =================
 function buildMenus() {
   chrome.contextMenus.removeAll(() => {
-    chrome.contextMenus.create({ id: "v-sel", title: "Guardar selección en la bóveda", contexts: ["selection"] });
-    chrome.contextMenus.create({ id: "v-link", title: "Guardar enlace en la bóveda", contexts: ["link"] });
-    chrome.contextMenus.create({ id: "v-img", title: "Guardar URL de imagen en la bóveda", contexts: ["image"] });
-    chrome.contextMenus.create({ id: "v-page", title: "Guardar esta página en la bóveda", contexts: ["page"] });
-    chrome.contextMenus.create({ id: "v-shot", title: "Captura de pantalla a la bóveda", contexts: ["page", "selection", "image", "link"] });
+    chrome.contextMenus.create({ id: "v-sel", title: t("menu.saveSelection"), contexts: ["selection"] });
+    chrome.contextMenus.create({ id: "v-link", title: t("menu.saveLink"), contexts: ["link"] });
+    chrome.contextMenus.create({ id: "v-img", title: t("menu.saveImage"), contexts: ["image"] });
+    chrome.contextMenus.create({ id: "v-page", title: t("menu.savePage"), contexts: ["page"] });
+    chrome.contextMenus.create({ id: "v-shot", title: t("menu.saveShot"), contexts: ["page", "selection", "image", "link"] });
   });
 }
 
@@ -942,8 +988,8 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (!tab) return;
   const ctx = await ctxFor(tab.id);
   if (info.menuItemId === "v-sel") saveSelection(tab, info.selectionText);
-  if (info.menuItemId === "v-link") vaultAdd({ type: "enlace", text: info.linkUrl, url: tab.url, title: tab.title, tabId: tab.id, ctx });
-  if (info.menuItemId === "v-img") vaultAdd({ type: "imagen", text: info.srcUrl, url: tab.url, title: tab.title, tabId: tab.id, ctx });
+  if (info.menuItemId === "v-link") vaultAdd({ type: "link", text: info.linkUrl, url: tab.url, title: tab.title, tabId: tab.id, ctx });
+  if (info.menuItemId === "v-img") vaultAdd({ type: "image", text: info.srcUrl, url: tab.url, title: tab.title, tabId: tab.id, ctx });
   if (info.menuItemId === "v-page") savePage(tab);
   if (info.menuItemId === "v-shot") saveShot(tab);
 });
@@ -953,13 +999,13 @@ chrome.commands.onCommand.addListener(async (cmd, tab) => {
   if (!tab) return;
   if (cmd === "save-selection") {
     const r = await saveSelection(tab);
-    if (r.error) notify("Bóveda", r.error);
+    if (r.error) notify(t("bg.vaultTitle"), r.error);
   }
   if (cmd === "save-shot") saveShot(tab);
   if (cmd === "open-vault") chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => {});
 });
 
-// ================= Arranque =================
+// ================= Startup =================
 chrome.runtime.onInstalled.addListener(async () => {
   const { settings } = await chrome.storage.local.get("settings");
   if (!settings) await saveSettings({});
